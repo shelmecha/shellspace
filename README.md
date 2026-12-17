@@ -5,6 +5,7 @@ Pick a project, see what you left there, and open PowerShell in the right direct
 
 <p align="center">
   <a href="https://shelmecha.github.io/shellspace/"><strong>Try it in your browser</strong></a> &nbsp;·&nbsp;
+  <a href="https://github.com/shelmecha/shellspace/releases/download/v0.1.0-beta.1/Shellspace-0.1.0-beta.1-windows-x64.zip"><strong>Download for Windows x64</strong></a> &nbsp;·&nbsp;
   <a href="#quick-start">Quick start</a> &nbsp;·&nbsp;
   <a href="#keyboard-and-mouse">Controls</a> &nbsp;·&nbsp;
   <a href="docs/guide.md">Backup &amp; recovery</a> &nbsp;·&nbsp;
@@ -21,7 +22,13 @@ Browser notes stay on this device in this browser profile. Clearing site data or
 
 ## Quick start
 
-Use **Windows x64** with Git and Node.js 26.4 or newer. Open a terminal at least 60 columns wide and 20 rows tall.
+**[Download the Windows x64 ZIP](https://github.com/shelmecha/shellspace/releases/download/v0.1.0-beta.1/Shellspace-0.1.0-beta.1-windows-x64.zip)** · [SHA-256](https://github.com/shelmecha/shellspace/releases/download/v0.1.0-beta.1/Shellspace-0.1.0-beta.1-windows-x64.zip.sha256) · [Release notes](https://github.com/shelmecha/shellspace/releases/tag/v0.1.0-beta.1)
+
+This portable beta is unsigned. Verify the checksum, extract the ZIP and run **Shellspace.exe** in a terminal at least 60 columns wide and 20 rows tall. The app includes its runtime. See [beta terms](BETA-TERMS.md) for permitted use.
+
+### Run from source
+
+Use Windows x64 with Git and Node.js 26.4 or newer.
 
 ```powershell
 git clone https://github.com/shelmecha/shellspace.git
@@ -29,8 +36,6 @@ cd shellspace
 npm ci
 npm start
 ```
-
-Already have a packaged build? Extract the ZIP and run **Shellspace.exe**. The standalone app includes its runtime.
 
 ### Try it in a minute
 
