@@ -1,0 +1,23 @@
+# Shellspace · Windows beta
+
+17 December 2026 · The current code is on main. [README](README.md) is the entry point. [PLAN](PLAN.md) tracks the next checks.
+
+## What works
+
+- **App** — Run `npm start` or `shellspace.cmd` after `npm ci`. The source launcher uses OpenTUI and Bun from `main.ts`. The ZIP contains a standalone Windows x64 app.
+- **Storage** — `backend.ts` uses the existing SQLite tables, adds missing note sizes, and checks the original row before a write. Tests cover two windows, interrupted transactions, moving notes to Global, and restoring a snapshot without overwrite. All fixtures are disposable.
+- **Windows** — A hidden PowerShell child confirmed the exact working directory. The real system picker on a separate test desktop returned both a seeded and a changed Unicode path, and canceled cleanly. The shell's visible console and user-specific profile behavior remain unverified.
+- **UI** — OpenTUI renderer frames at 60×20, 80×24 and 120×35 exercise empty, populated, selected and modal states. A hidden ConPTY test saved a favorite and note, exited and verified both on restart with the development tools removed from PATH. These checks use synthetic data. The browser and Electron geometry tool has no terminal mode.
+- **Package** — Run `npm run release` to rebuild, extract, check hashes and exercise backup and restore. The ZIP and its SHA-256 file are generated under `dist`. The [private repository](https://github.com/shelmecha/shellspace) has Windows checks for pull requests. The manual or tag workflow builds a package artifact. Neither workflow publishes a GitHub Release.
+
+## Windows rehearsal
+
+The local package passed a clean dependency install and a separate build without the Python prototype. A compiled 80×24 ConPTY session resized a note to 32×8 cells. Its saved size and content survived restart. In a second fixture, the previous Python store created a global note and a favorite with a linked note. Interrupting the new editor before saving left both original records intact on restart.
+
+For conflict recovery, a second SQLite connection changed the open note. The packaged editor stayed open on Ctrl+C after the stale save. Ctrl+G created a separate Global note with the draft and its color. A direct SQLite check confirmed the other edit was unchanged. Independent checks also covered folder removal, note deletion and concurrent resizing.
+
+## Boundaries
+
+This is a private beta. No separate owner or live deployment is assigned. Keep the existing user database and working terminals untouched during testing. New fixtures must use an isolated data root. The README tour uses synthetic folders and notes rendered by OpenTUI. The package includes a standalone guide and a static example.
+
+The GitHub history starts with the Windows beta. Earlier development history, prototype files and design discussions remain local. Only `main` is intended for the private remote.

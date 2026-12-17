@@ -1,0 +1,54 @@
+# Shellspace
+
+Keep favorite folders on the left and sticky notes on the right. Open PowerShell in a project and return to the notes you left there.
+
+## Start on Windows x64
+
+Extract the ZIP and open **Shellspace.exe** in a terminal at least 60 columns wide and 20 rows tall. The executable includes the app runtime. You can move it anywhere on this PC. This beta is unsigned.
+
+1. Press **F**. Paste a folder path or choose **Browse**. Add a label if you like. Press **Ctrl+S**.
+2. Press **N**, write a note, and press **Ctrl+S**. Choose a color with the mouse or Tab and Enter.
+3. Select a favorite with the arrows or a click. Press **O** to open a separate PowerShell there. Selection alone never launches a shell.
+
+**Global board** holds notes that belong to no folder. Shellspace starts there on each launch. Select a favorite to see its notes again.
+
+## Controls
+
+| Action | Key or gesture |
+| --- | --- |
+| Switch panes, move, refresh | Tab, arrow keys, F5 |
+| Launch the selected favorite | Enter in Favorites or O |
+| Add, edit or remove a favorite | F, E, R |
+| Add, edit or delete a note | N, M or Enter in Notes, D |
+| Resize a note | Drag its bottom-right corner. Release to save. |
+| Move between form controls | Tab or Shift+Tab |
+| Save or confirm, cancel | Ctrl+S, Esc |
+| Quit from the board | Q |
+
+Removing a favorite moves its notes to Global and leaves files on disk. Deleting a note is permanent. **Save before closing.** Esc discards edits. An interruption can lose unsaved text.
+
+If another window changes the note or removes its folder, the editor stays open after a failed save. Press **Ctrl+G** when prompted to save your draft as a new Global note. The other window's saved version stays intact. Press Esc and then F5 only if you want to discard the draft and refresh.
+
+If a folder moves, press **E** to update its path. If Browse is unavailable, paste the path. Shellspace uses PowerShell 7 in its standard installation location when available, then Windows PowerShell. The launched shell loads its normal profile.
+
+## Backup and recovery
+
+The local database is `%LOCALAPPDATA%\Shellspace\shellspace.sqlite3`. It contains folder paths and note text in plain form. Keep backups private. Before upgrading, close the app and keep a copy of the data folder. Updating the executable leaves that folder in place.
+
+From PowerShell in the extracted directory, save a snapshot to a **new** filename on a local NTFS volume.
+
+```powershell
+.\Shellspace.exe --backup "$HOME\Shellspace-backup.sqlite3"
+```
+
+To recover, close **all** Shellspace windows. In Explorer open `%LOCALAPPDATA%` and rename the entire `Shellspace` folder to an unused name such as `Shellspace-before-restore`. Keep it until you verify the restored board. If no data folder exists, skip the rename. Restore only a trusted backup made with this command.
+
+```powershell
+.\Shellspace.exe --restore "$HOME\Shellspace-backup.sqlite3"
+```
+
+Open the app and check a favorite and note. Restore refuses to replace an existing database. To undo, close the app, move the restored folder aside, then rename the original folder back to `Shellspace`.
+
+## Verify or report a problem
+
+Compare `Get-FileHash .\Shellspace.exe -Algorithm SHA256` with `SHA256SUMS.txt` in the ZIP. For feedback, open a repository issue with the output of `.\Shellspace.exe --version`, Windows and terminal versions, terminal dimensions, steps, and expected and actual behavior. Remove private paths and note text first. Never attach the database.

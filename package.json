@@ -1,0 +1,20 @@
+{
+  "name": "shellspace",
+  "version": "0.1.0-beta.1",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node_modules\\@oven\\bun-windows-x64\\bin\\bun.exe main.ts",
+    "test": "tsc --noEmit && node_modules\\@oven\\bun-windows-x64\\bin\\bun.exe test",
+    "build": "node scripts/build.mjs",
+    "release": "npm test && npm run build && node scripts/verify-release.mjs"
+  },
+  "dependencies": {
+    "@opentui/core": "0.9.18",
+    "@oven/bun-windows-x64": "1.4.5"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.4.5",
+    "typescript": "^5.9.3"
+  }
+}
