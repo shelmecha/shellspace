@@ -1,7 +1,7 @@
 import { afterAll, afterEach, expect, spyOn, test } from "bun:test"
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs"
 import { homedir, tmpdir } from "node:os"
-import { isAbsolute, join } from "node:path"
+import { basename, isAbsolute, join } from "node:path"
 import { browse, openFolder, startPowerShell } from "./windows"
 
 const root = mkdtempSync(join(tmpdir(), "shellspace-windows-test-"))
@@ -24,7 +24,10 @@ test("passes the literal favorite as the terminal working directory through Crea
   const deadline = Date.now() + 10000
   while (!existsSync(result) && Date.now() < deadline) await Bun.sleep(25)
   expect(existsSync(result)).toBe(true)
-  expect(readFileSync(result, "utf8")).toBe(folder)
+  // PowerShell expands the runner's 8.3 TEMP alias. Keep the user folder literal.
+  const actual = readFileSync(result, "utf8")
+  expect(basename(actual)).toBe(basename(folder))
+  expect(realpathSync.native(actual)).toBe(realpathSync.native(folder))
 }, 15000)
 
 test("reports missing or invalid favorites before spawning a terminal", () => {
