@@ -1,6 +1,6 @@
 # Next checks
 
-For the browser preview, check the published GitHub Pages URL before adding “Try it in your browser” to the README and project page. Test switching folders, reloading and resetting the sample notes.
+When updating the browser preview, verify the published page and assets against the local files. Test switching folders, reloading and resetting the sample notes.
 
 The current milestone is a Windows x64 beta. The focused scope is favorite folders, explicit PowerShell launch and sticky notes. See [current state](STATE.md).
 

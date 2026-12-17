@@ -1,6 +1,6 @@
 # Shellspace · Windows beta
 
-**Browser preview** — Open [the demo](docs/index.html) locally to try the sample folders. Edits use browser session storage. The preview has no access to the Windows database or PowerShell.
+**Browser preview** — Open [the demo](https://shelmecha.github.io/shellspace/) to try the sample folders. Edits use browser session storage. The preview has no access to the Windows database or PowerShell.
 
 17 December 2026 · [README](README.md) is the entry point. [PLAN](PLAN.md) tracks the next checks.
 
