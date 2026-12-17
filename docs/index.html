@@ -6,25 +6,38 @@
   <meta name="color-scheme" content="dark">
   <meta name="description" content="Try Shellspace in your browser. Edit sticky notes in place and switch between sample project folders.">
   <title>Try Shellspace in your browser</title>
-  <link rel="stylesheet" href="./demo.css?v=cb54da0">
-  <script defer src="./demo.js?v=cb54da0"></script>
+  <link rel="stylesheet" href="./demo.css?v=boards2">
+  <script defer src="./storage.js?v=boards2"></script>
+  <script defer src="./demo.js?v=boards2"></script>
 </head>
 <body>
   <div class="shell">
     <header>
       <h1>Shellspace</h1>
       <span>Browser demo</span>
-      <a href="https://github.com/shelmecha/shellspace#quick-start">Get the Windows app ↗</a>
+      <a href="https://github.com/shelmecha/shellspace#quick-start">Run on Windows ↗</a>
     </header>
     <main>
+      <div id="warning" role="alert" hidden>
+        <span></span>
+        <button id="export">Save a copy</button>
+        <button id="reload">Reload</button>
+      </div>
       <div class="workspace">
         <aside>
-          <h2>Favorites</h2>
-          <nav id="folders" aria-label="Sample folders"></nav>
+          <div class="heading"><h2>Favorites</h2><button id="new-folder" title="New folder (F)">+ Folder</button></div>
+          <nav id="folders" aria-label="Folders"></nav>
         </aside>
         <section aria-labelledby="title">
           <div class="heading">
             <h2 id="title">Studio</h2>
+            <div id="folder-tools">
+              <button id="manage" aria-label="Folder actions" title="Rename or remove folder" aria-expanded="false">···</button>
+              <div id="actions" hidden>
+                <button id="rename">Rename</button>
+                <button id="remove">Remove</button>
+              </div>
+            </div>
             <button id="add" title="New note (N)">+ Note</button>
           </div>
           <noscript>This demo requires JavaScript. <a href="./tour.gif">Watch the walkthrough</a>.</noscript>
@@ -34,18 +47,21 @@
       </div>
     </main>
     <footer>
-      <span id="status" role="status">Sample folders · Edits stay in this tab.</span>
+      <span id="status" role="status">Notes stay in this browser.</span>
+      <button id="keys">Shortcuts</button>
       <button id="reset">Reset demo</button>
     </footer>
-    <p class="about">This preview uses sample folders. Opening PowerShell and working with your own folders require the Windows app.</p>
+    <p class="about">These folders live in this browser. Clearing site data removes your notes. Use the Windows app for folders on disk and PowerShell.</p>
     <div class="links"><a href="https://github.com/shelmecha/shellspace">GitHub</a>
       <a href="https://shelvialferez.com/projects/shellspace/">About Shellspace</a>
     </div>
   </div>
+  <div id="shade" hidden></div>
   <template id="sticky">
-    <article>
+    <article tabindex="0">
       <div class="bar">
         <span class="source"></span>
+        <button class="expand" title="Expand (Ctrl+E)">Expand</button>
         <button class="more" title="Note colors and actions" aria-label="Note colors and actions" aria-expanded="false">···</button>
         <button class="close" aria-label="Save and close editor" title="Save and close">X</button>
       </div>
@@ -70,11 +86,37 @@
       </button>
     </article>
   </template>
-  <dialog aria-labelledby="question">
+  <dialog id="confirm-dialog" aria-labelledby="question">
     <form method="dialog">
       <h2 id="question"></h2>
       <p id="detail"></p>
       <div><button value="cancel" autofocus>Cancel</button><button id="confirm" value="yes">Reset</button></div>
+    </form>
+  </dialog>
+  <dialog id="folder-dialog" aria-labelledby="folder-title">
+    <form>
+      <h2 id="folder-title">New folder</h2>
+      <label for="folder-name">Folder name</label>
+      <input id="folder-name" required maxlength="60" autocomplete="off" autofocus>
+      <p id="folder-error" role="alert"></p>
+      <div><button type="button" id="cancel-folder">Cancel</button><button id="save-folder">Save</button></div>
+    </form>
+  </dialog>
+  <dialog id="shortcuts" aria-labelledby="keys-title">
+    <form method="dialog">
+      <h2 id="keys-title">Keyboard shortcuts</h2>
+      <dl>
+        <dt>F / E / R</dt><dd>Add, rename or remove a folder</dd>
+        <dt>Tab</dt><dd>Move between controls</dd>
+        <dt>Arrows</dt><dd>Browse folders or notes. Resize on the corner handle.</dd>
+        <dt>N / M / D</dt><dd>Add, edit or delete a note</dd>
+        <dt>Enter</dt><dd>Open the selected note or folder</dd>
+        <dt>Ctrl+E</dt><dd>Expand or shrink while editing. Use the button if your browser takes this shortcut.</dd>
+        <dt>Ctrl+S</dt><dd>Save the edit</dd>
+        <dt>Esc</dt><dd>Close a menu or cancel the edit</dd>
+        <dt>?</dt><dd>Show shortcuts</dd>
+      </dl>
+      <div><button autofocus>Close</button></div>
     </form>
   </dialog>
 </body>
