@@ -18,6 +18,6 @@ For conflict recovery, a second SQLite connection changed the open note. The pac
 
 ## Boundaries
 
-This is a private beta. No separate owner or live deployment is assigned. Keep the existing user database and working terminals untouched during testing. New fixtures must use an isolated data root. The README tour uses synthetic folders and notes rendered by OpenTUI. The package includes a standalone guide and a static example.
+This is a private beta with no live deployment. The next checks in [PLAN](PLAN.md) are unassigned. Keep the existing user database and working terminals untouched during testing. New fixtures must use an isolated data root. The README tour uses synthetic folders and notes rendered by OpenTUI. The package includes a standalone guide and a static example.
 
 The GitHub history starts with the Windows beta. Earlier development history, prototype files and design discussions remain local. Only `main` is intended for the private remote.

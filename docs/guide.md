@@ -7,7 +7,7 @@ Keep favorite folders on the left and sticky notes on the right. Open PowerShell
 Extract the ZIP and open **Shellspace.exe** in a terminal at least 60 columns wide and 20 rows tall. The executable includes the app runtime. You can move it anywhere on this PC. This beta is unsigned.
 
 1. Press **F**. Paste a folder path or choose **Browse**. Add a label if you like. Press **Ctrl+S**.
-2. Press **N**, write a note, and press **Ctrl+S**. Choose a color with the mouse or Tab and Enter.
+2. Press **N** and write a note. Click a color or select it with **Tab** and **Enter**. Press **Ctrl+S** to save.
 3. Select a favorite with the arrows or a click. Press **O** to open a separate PowerShell there. Selection alone never launches a shell.
 
 **Global board** holds notes that belong to no folder. Shellspace starts there on each launch. Select a favorite to see its notes again.
