@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Resize browser notes by dragging the bottom-right corner. The arrow keys also work when the corner has focus.
+
 - Add a browser preview with editable sample notes, folder switching and a reset button.
 
 - Show the sticky workflow with short captions laid out using [Termcn](https://www.termcn.dev/docs/components) and rendered on canvas.

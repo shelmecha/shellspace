@@ -28,7 +28,7 @@
             <button id="add" title="New note (N)">+ Note</button>
           </div>
           <noscript>This demo requires JavaScript. <a href="./tour.gif">Watch the walkthrough</a>.</noscript>
-          <p id="hint">Click to edit. Click away to save.</p>
+          <p id="hint">Click to edit. Drag the bottom-right corner to resize.</p>
           <div id="notes"></div>
         </section>
       </div>
@@ -63,6 +63,11 @@
         <button class="cancel" title="Discard edit">Cancel</button>
         <button class="delete" aria-label="Delete note">Delete</button>
       </div>
+      <button class="grip" aria-label="Resize note" title="Drag or use arrow keys to resize. Home restores the default size.">
+        <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+          <path d="M2 14 14 2M8 14 14 8" stroke="currentColor" stroke-width="1.6"/>
+        </svg>
+      </button>
     </article>
   </template>
   <dialog aria-labelledby="question">

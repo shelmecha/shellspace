@@ -27,18 +27,28 @@ function load() {
     const data = JSON.parse(sessionStorage.getItem(key))
     if (folders.includes(data?.folder) && folders.every(name =>
       Array.isArray(data.boards[name]) && data.boards[name].every(n =>
-        typeof n.body === "string" && Object.hasOwn(papers, n.color)))) return data
+        typeof n.body === "string" && Object.hasOwn(papers, n.color)))) {
+      for (const folder of folders) {
+        for (const note of data.boards[folder]) {
+          const { width, height } = note.size ?? {}
+          note.size = {}
+          if (Number.isFinite(width) && width >= 285 && width <= 1080) note.size.width = width
+          if (Number.isFinite(height) && height >= 148 && height <= 800) note.size.height = height
+        }
+      }
+      return data
+    }
   } catch { /* Private modes can disable browser storage. */ }
   return samples()
 }
 
 let state = load()
-let draft
+let draft, drag
 const notes = () => state.boards[state.folder]
 const status = $("#status")
 const hint = $("#hint")
 const dialog = $("dialog")
-const idle = "Click to edit. Click away to save."
+const idle = "Click to edit. Drag the bottom-right corner to resize."
 
 function store(message = "Saved in this tab.") {
   try {
@@ -50,18 +60,21 @@ function store(message = "Saved in this tab.") {
 }
 
 function finish(save = true) {
+  drag?.cancel()
   if (!draft) return
   const { card, field, note, color, fresh } = draft
   if (save && field.value.trim()) {
     if (fresh) notes().unshift(note)
     note.body = field.value
     note.color = color
+    note.size = draft.size
     store()
   } else status.textContent = save && !fresh ? "Empty edit discarded. Use the menu to delete." : "Edit canceled."
   draft = undefined
   menu(card, false)
   card.classList.remove("editing")
   field.value = note.body
+  showSize(card, note.size)
   card.style.setProperty("--paper", papers[note.color])
   if (fresh && !note.body) {
     card.remove()
@@ -121,17 +134,89 @@ function labelNotes() {
   })
 }
 
+function showSize(card, size) {
+  for (const axis of ["width", "height"]) {
+    card.style[axis] = Number.isFinite(size?.[axis]) ? size[axis] + "px" : ""
+  }
+}
+
+function enableResize(card, note) {
+  const grip = $(".grip", card)
+  const owner = () => draft?.card === card ? draft : note
+  function commit(size) {
+    const target = owner()
+    target.size = size
+    showSize(card, size)
+    if (target === note) store("Size saved in this tab.")
+    else status.textContent = "Size will save with this edit."
+  }
+
+  // Use the original rectangle for every move so wrapping neighbors never
+  // change the drag origin. Preserve an untouched axis on narrow screens.
+  function startSize() {
+    const box = card.getBoundingClientRect()
+    const room = card.parentElement.getBoundingClientRect().right - box.left
+    const original = owner().size
+    return (dx, dy) => {
+      const size = { ...original }
+      const width = Math.min(room, Math.max(285, box.width + dx))
+      const height = Math.min(800, Math.max(148, box.height + dy))
+      if (Math.abs(width - box.width) >= 1) size.width = Math.floor(width)
+      if (Math.abs(height - box.height) >= 1) size.height = Math.round(height)
+      return size
+    }
+  }
+
+  grip.onpointerdown = event => {
+    if (event.button !== 0 || !event.isPrimary || drag) return
+    event.preventDefault()
+    const { pointerId, clientX, clientY } = event
+    grip.setPointerCapture(pointerId)
+    const measure = startSize()
+    const preview = e => measure(e.clientX - clientX, e.clientY - clientY)
+    const cancel = () => {
+      drag = undefined
+      if (grip.hasPointerCapture(pointerId)) grip.releasePointerCapture(pointerId)
+      showSize(card, owner().size)
+    }
+    drag = { grip, pointerId, cancel, preview }
+  }
+  const active = e => drag?.grip === grip && drag.pointerId === e.pointerId
+  grip.onpointermove = e => {
+    if (active(e)) showSize(card, drag.preview(e))
+  }
+  grip.onpointerup = e => {
+    if (!active(e)) return
+    const size = drag.preview(e)
+    drag = undefined
+    commit(size)
+  }
+  grip.onpointercancel = grip.onlostpointercapture = e => {
+    if (active(e)) drag.cancel()
+  }
+  grip.onkeydown = e => {
+    const steps = { ArrowLeft: [-16,0], ArrowRight: [16,0], ArrowUp: [0,-16], ArrowDown: [0,16] }
+    if (drag || (!Object.hasOwn(steps, e.key) && e.key !== "Home")) return
+    e.preventDefault()
+    commit(e.key === "Home" ? undefined : startSize()(...steps[e.key]))
+  }
+}
+window.addEventListener("blur", () => drag?.cancel())
+window.addEventListener("resize", () => drag?.cancel())
+
 function mountNote(note, fresh = false) {
   const card = $("#sticky").content.firstElementChild.cloneNode(true)
   const field = $("textarea", card)
   field.value = note.body
   $(".source", card).textContent = state.folder
+  showSize(card, note.size)
+  enableResize(card, note)
   card.style.setProperty("--paper", papers[note.color])
 
   field.addEventListener("focus", () => {
     if (draft?.card === card) return
     finish()
-    draft = { card, field, note, color: note.color, fresh: !notes().includes(note) }
+    draft = { card, field, note, size: note.size, color: note.color, fresh: !notes().includes(note) }
     card.classList.add("editing")
     hint.textContent = "Click away to save. Esc cancels."
     status.textContent = "Editing in this tab."
@@ -225,6 +310,7 @@ $("#reset").onclick = () => confirmAction("Reset the demo?", "This replaces all 
   render()
 })
 document.addEventListener("pointerdown", event => {
+  if (drag) { event.preventDefault(); return }
   if (draft && !dialog.open && !draft.card.contains(event.target)) {
     const target = event.target.closest("article")?.querySelector("textarea")
     const shifts = draft.fresh && !draft.field.value.trim()
@@ -237,6 +323,11 @@ document.addEventListener("pointerdown", event => {
 }, true)
 document.addEventListener("keydown", event => {
   if (dialog.open || event.isComposing) return
+  if (drag && event.key === "Escape") {
+    event.preventDefault()
+    drag.cancel()
+    return
+  }
   if (draft && event.key === "Escape") {
     event.preventDefault()
     if (!$(".menu",draft.card).hidden) { menu(draft.card,false); draft.field.focus() }
