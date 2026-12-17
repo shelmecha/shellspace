@@ -11,8 +11,9 @@ if ([IO.Path]::GetFullPath($mods).TrimEnd('\', '/') -ieq [IO.Path]::GetFullPath(
 }
 $exe = (Get-Command herdr-app -CommandType Application | Select-Object -First 1).Source
 $node = (Get-Command node -CommandType Application | Select-Object -First 1).Source
-$editor = Join-Path $mods 'sheet-tabs-editor'
-$tabs = if (Test-Path -LiteralPath $editor -PathType Container) { $editor } else { Join-Path $mods 'sheet-tabs' }
+$sideEditor = Join-Path $mods 'sheet-side-editor'
+$sideSource = if (Test-Path -LiteralPath $sideEditor -PathType Container) { $sideEditor } else { Join-Path $mods 'sheet-side' }
+$tabsEditor = Join-Path $mods 'sheet-tabs-editor'
 $layoutsDir = Join-Path $HerdrAppHome 'layouts'
 $layout = Join-Path $layoutsDir 'main-editor.json'
 $shippedMainLayout = Join-Path $layoutsDir 'main.json'
@@ -62,8 +63,8 @@ function Invoke-Patch([string]$kind, [string]$path) {
   if ($LASTEXITCODE -ne 0) { throw "Shellspace could not patch $kind." }
 }
 
-if (!(Test-Path -LiteralPath $tabs -PathType Container)) {
-  throw 'The target home needs a sheet-tabs-editor or sheet-tabs mod.'
+if (!(Test-Path -LiteralPath $sideSource -PathType Container)) {
+  throw 'The target home needs a sheet-side-editor or sheet-side mod.'
 }
 if (!$layoutSource) {
   throw 'The target home needs layouts/main-editor.json or layouts/main.json.'
@@ -72,7 +73,13 @@ if (!$layoutSource) {
 $stage = Join-Path $mods ('.shellspace-install-' + [Guid]::NewGuid().ToString('N'))
 $stage = [IO.Path]::GetFullPath($stage)
 if ([IO.Path]::GetDirectoryName($stage) -ine [IO.Path]::GetFullPath($mods)) { throw 'Invalid staging directory.' }
-$names = @('shellspace', 'sheet-tabs-editor')
+$names = [System.Collections.Generic.List[string]]::new()
+$names.Add('shellspace')
+$names.Add('sheet-side-editor')
+$cleanLegacyTabs = (Test-Path -LiteralPath (Join-Path $tabsEditor 'main.js') -PathType Leaf) -and
+  ((Get-Content -LiteralPath (Join-Path $tabsEditor 'main.js') -Raw) -match 'panel-shellspace|shellspaceWidth')
+if ($cleanLegacyTabs) { $names.Add('sheet-tabs-editor') }
+
 $hadExisting = @{}
 $touched = @{}
 $layoutBackup = Join-Path $stage 'main-editor.original.json'
@@ -81,14 +88,19 @@ $committed = $false
 New-Item -ItemType Directory -Path $stage | Out-Null
 try {
   $shellspace = Join-Path $stage 'shellspace'
-  $stagedEditor = Join-Path $stage 'sheet-tabs-editor'
+  $stagedSide = Join-Path $stage 'sheet-side-editor'
   Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'mods\shellspace') -Destination $shellspace -Recurse
-  Copy-Item -LiteralPath $tabs -Destination $stagedEditor -Recurse
+  Copy-Item -LiteralPath $sideSource -Destination $stagedSide -Recurse
   $binary = Join-Path (Split-Path -Parent $PSScriptRoot) 'dist\Shellspace.exe'
   if (Test-Path -LiteralPath $binary -PathType Leaf) {
     Copy-Item -LiteralPath $binary -Destination $shellspace -Force
   }
-  Invoke-Patch 'tabs' (Join-Path $stagedEditor 'main.js')
+  Invoke-Patch 'side' (Join-Path $stagedSide 'main.js')
+  if ($cleanLegacyTabs) {
+    $stagedTabs = Join-Path $stage 'sheet-tabs-editor'
+    Copy-Item -LiteralPath $tabsEditor -Destination $stagedTabs -Recurse
+    Invoke-Patch 'unpatch-tabs' (Join-Path $stagedTabs 'main.js')
+  }
   $hadLayout = Test-Path -LiteralPath $layout -PathType Leaf
   $stagedLayout = Join-Path $stage 'main-editor.json'
   if ($hadLayout) {
@@ -118,7 +130,7 @@ try {
     Invoke-CheckedMod (Join-Path $mods $name)
   }
   $committed = $true
-  Write-Output 'Installed Shellspace and checked both Herdr mods (0 errors).'
+  Write-Output "Installed Shellspace and checked $($names.Count) Herdr mods (0 errors)."
 } finally {
   if (!$committed) {
     if ($layoutTouched) {

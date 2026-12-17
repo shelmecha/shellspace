@@ -11,84 +11,142 @@ function find(node, id) {
   }
 }
 
+function promoteSideMod(node) {
+  if (!node || typeof node !== "object") return;
+  if (node.content?.mod === "sheet-side") node.content.mod = "sheet-side-editor";
+  if (Array.isArray(node.children)) {
+    for (const child of node.children) promoteSideMod(child);
+  }
+}
+
 export function patchLayoutObject(layout) {
+  if (!layout || typeof layout !== "object" || !Array.isArray(layout.children)) {
+    throw new Error("Expected root layout children array containing #sidebar.");
+  }
+  const sidebarIndex = layout.children.findIndex(child => child?.id === "sidebar");
+  if (sidebarIndex === -1) {
+    throw new Error("Expected #sidebar in root layout children.");
+  }
+  promoteSideMod(layout);
+
+  const existingIndex = layout.children.findIndex(child => child?.id === "shellspace-dock");
+  const existing = existingIndex >= 0 ? layout.children[existingIndex] : null;
+  const dock = {
+    id: "shellspace-dock",
+    type: "column",
+    children: [
+      {
+        id: "shellspace-top",
+        type: "block",
+        content: { mod: "shellspace", props: { part: "top", dockId: "shellspace-dock" } },
+        size: { px: 46 },
+        window_drag: true,
+      },
+      {
+        id: "shellspace-body",
+        type: "row",
+        children: [
+          {
+            id: "shellspace",
+            type: "block",
+            content: { mod: "shellspace", props: { bare: true, dockId: "shellspace-dock" } },
+            border: { width: 1, color: "border" },
+            radius: 11,
+          },
+          { id: "shellspace-right", type: "column", children: [], size: { px: 8 } },
+        ],
+        resizable: false,
+      },
+      { id: "shellspace-bottom", type: "row", children: [], size: { px: 8 } },
+    ],
+    size: existing?.size ?? { px: 300 },
+    min: existing?.min ?? 220,
+    hidden: existing?.hidden ?? true,
+    resizable: existing?.resizable ?? false,
+  };
+  if (existingIndex === -1) layout.children.splice(sidebarIndex + 1, 0, dock);
+  else layout.children[existingIndex] = dock;
+
+  // Migrate away any earlier right-hand #panel-body shellspace stack entry.
   const panel = find(layout, "panel");
   const body = find(panel, "panel-body");
-  const tabs = find(layout, "tabs");
-  if (body?.type !== "stack" || !Array.isArray(body.children) || !tabs?.content)
-    throw new Error("Expected #tabs and the #panel-body stack inside #panel.");
-  const shellspace = { id: "shellspace", type: "block", content: { mod: "shellspace", props: { bare: true } } };
-  const index = body.children.findIndex(child => child.id === "shellspace");
-  if (index === -1) body.children.push(shellspace);
-  else body.children[index] = shellspace;
-  if (tabs.content.mod === "sheet-tabs") tabs.content.mod = "sheet-tabs-editor";
+  if (body?.type === "stack" && Array.isArray(body.children)) {
+    body.children = body.children.filter(child => child?.id !== "shellspace");
+    if (body.active === "shellspace") {
+      body.active = body.children[0]?.id ?? "files";
+    }
+  }
   return layout;
 }
 
-function replace(source, pattern, substitute) {
-  if (!pattern.test(source)) throw new Error("Unsupported sheet-tabs source near " + pattern.source);
+function replace(source, pattern, substitute, label = "sheet-side") {
+  if (!pattern.test(source)) throw new Error(`Unsupported ${label} source near ${pattern.source}`);
   return source.replace(pattern, substitute);
 }
 
-export function patchSheetTabsSource(source) {
-  if (source.includes('id("panel-shellspace")') && source.includes("const shellspaceWidth =")) return source;
-  const editor = /const toolbarGaps =/.test(source);
-  source = replace(source, /^([ \t]*)const enabled = ([^;\r\n]+);/m, (_, indent, enabled) =>
-    [
-      ...(!editor ? ['const bodyNode = findNode(root, "panel-body");'] : []),
-      'const hasShellspaceChild = Boolean(bodyNode?.children?.some(c => c.id === "shellspace"));',
-      'const otherPanels = (' + enabled + ').filter(panel => panel !== "shellspace");',
-      ...(!editor ? [
-        'if (bodyNode?.children?.some(c => c.id === "linear") && !otherPanels.includes("linear")) otherPanels.push("linear");',
-      ] : []),
-      'const enabled = hasShellspaceChild ? [...otherPanels, "shellspace"] : otherPanels;',
-      'const shellspaceWidth = enabled.includes("shellspace") ? 28 : 0;',
-      ...(!editor ? [
-        'const panelCount = ["files", "changes", "linear"].filter(panel => enabled.includes(panel)).length;',
-        'const toolbarGap = 6;',
-        'const toolbarGaps = Math.max(0, panelCount + Number(hasShellspaceChild) - 1) * toolbarGap;',
-      ] : []),
-    ].map(line => indent + line).join("\n"));
-  if (editor) {
-    source = replace(source, /panelCount \+ Number\(grayswanOn\)/, "panelCount + Number(hasShellspaceChild) + Number(grayswanOn)");
-    source = replace(source, /\(panelIcons && panelCount > 0\) \|\| grayswanOn/,
-      '(panelIcons && (panelCount > 0 || enabled.includes("shellspace"))) || grayswanOn');
-  }
-  const control = '.when(panelIcons && enabled.includes("shellspace"), el => el.child(shellspaceButton()))';
-  if (editor) {
-    source = replace(source, /^([ \t]*)(\.when\(grayswanOn, el => el\.child\(grayswanChip\(\)\)\))/m,
-      (_, indent, chip) => indent + control + "\n" + indent + chip);
-  } else {
-    source = replace(source, /^([ \t]*)(\.when\(panelIcons && enabled\.includes\("files"\)[^\r\n]+\r?\n[ \t]*\.when\(panelIcons && enabled\.includes\("changes"\)[^\r\n]*?\)\)\))/m,
-      (_, indent, controls) => indent +
-        '.when(panelIcons && (panelCount > 0 || enabled.includes("shellspace")), el => el.child(h_flex().gap(toolbarGap).flex_none().items_center()\n' +
-        controls.split(/\r?\n/).map(line => indent + "  " + line.trim()).join("\n") +
-        "\n" + indent + '  .when(panelIcons && enabled.includes("linear"), el => el.child(panelButton("linear", "Linear", "mods/linear/linear.svg")))' +
-        "\n" + indent + "  " + control + "))");
-    source = replace(source, /(const panelWidths = [^;]+);/, '$1 + (enabled.includes("linear") ? 76 : 0);');
-    source = replace(source, /const iconWidths = [^;\r\n]+;/, "const iconWidths = panelCount * 32 + toolbarGaps;");
-  }
-  source = replace(source, /(const panelWidths = [^;]+);/, "$1 + shellspaceWidth" + (editor ? "" : " + toolbarGaps") + ";");
-  source = replace(source, /(const iconWidths = [^;]+);/, "$1 + shellspaceWidth;");
-  return replace(source, /^([ \t]*)(const panelButton = )/m, (_, indent, start) =>
-    [
-      'const shellspaceButton = () => {',
-      '  const on = panel && !panel.hidden && body?.active === "shellspace";',
-      '  return h_flex().id("panel-shellspace").size(28).flex_none().items_center().justify_center().rounded(7)',
-      '    .accessibility_label("Shellspace").tooltip("Shellspace")',
-      '    .when(on, el => el.bg(t.selected)).text_color(on ? t.foreground : t.muted)',
-      '    .hover(s => s.bg(t.hover).text_color(t.foreground)).on_mouse_down("left", stop)',
-      '    .on_click((_e, cx) => this.choosePanel(space, on ? null : "shellspace", cx))',
-      '    .child(svg("mods/shellspace/sticky-note.svg").size(14));',
-      '};',
-      start,
-    ].map(line => indent + line).join("\n"));
+export function patchSheetSideSource(source) {
+  if (source.includes('id("sheet-shellspace")') && source.includes('"shellspace-dock"')) return source;
+
+  source = replace(source, /import\s*\{([^}]+)\}\s*from\s*"gpui-kit";/, (match, imports) => {
+    const names = imports.split(",").map(s => s.trim()).filter(Boolean);
+    if (names.includes("svg")) return match;
+    return `import { ${[...names, "svg"].join(", ")} } from "gpui-kit";`;
+  });
+
+  source = source.replace(
+    /openOverlay\(\{\s*mod:\s*"sheet-side",/g,
+    'openOverlay({ mod: "sheet-side-editor",',
+  );
+
+  source = replace(
+    source,
+    /^([ \t]*)(const settings = this\.button\(t, "sheet-settings",[^\r\n]+(?:\r?\n[ \t]*\.relative\(\)[^\r\n]+)?);/m,
+    (_, indent, settingsDecl) => [
+      `${indent}${settingsDecl};`,
+      `${indent}const shellspaceDock = findNode(layout(), "shellspace-dock");`,
+      `${indent}const shellspaceOn = Boolean(shellspaceDock && !shellspaceDock.hidden);`,
+      `${indent}const shellspace = shellspaceDock && h_flex().id("sheet-shellspace").size(26).flex_none()`,
+      `${indent}  .items_center().justify_center().rounded(7).role("button").accessibility_label("Shellspace")`,
+      `${indent}  .text_color(t.dim).hover(s => s.bg(t.hover).text_color(t.foreground)).cursor_pointer().tooltip("Shellspace")`,
+      `${indent}  .when(shellspaceOn, el => el.bg(t.selected).text_color(t.accent ?? t.foreground))`,
+      `${indent}  .on_mouse_down("left", (_e, cx) => cx.stop_propagation())`,
+      `${indent}  .on_click(() => run("layout.toggle", { id: shellspaceDock.id }))`,
+      `${indent}  .child(svg("mods/shellspace/sticky-note.svg").size(15).flex_none());`,
+    ].join("\n"),
+  );
+
+  return replace(
+    source,
+    /\.child\(settings\);/,
+    ".child(shellspace ? h_flex().gap(3).flex_none().items_center().child(shellspace).child(settings) : settings);",
+  );
+}
+
+export function unpatchSheetTabsSource(source) {
+  if (!source.includes('id("panel-shellspace")') && !source.includes("shellspaceWidth")) return source;
+  let out = source;
+  out = out.replace(
+    /^([ \t]*)const hasShellspaceChild = [^\r\n]+\r?\n[ \t]*const otherPanels = \(([^)\r\n]+(?:\([^)\r\n]*\)[^)\r\n]*)*)\)\.filter\(panel => panel !== "shellspace"\);\r?\n(?:[ \t]*if \(bodyNode\?\.children\?\.some\(c => c\.id === "linear"\)[^\r\n]+\r?\n)?[ \t]*const enabled = hasShellspaceChild \? \[\.\.\.otherPanels, "shellspace"\] : otherPanels;\r?\n[ \t]*const shellspaceWidth = enabled\.includes\("shellspace"\) \? 28 : 0;\r?\n/m,
+    "$1const enabled = $2;\n",
+  );
+  out = out.replace("panelCount + Number(hasShellspaceChild) + Number(grayswanOn)", "panelCount + Number(grayswanOn)");
+  out = out.replace('(panelIcons && (panelCount > 0 || enabled.includes("shellspace"))) || grayswanOn', "(panelIcons && panelCount > 0) || grayswanOn");
+  out = out.replace(/ \+ shellspaceWidth/g, "");
+  out = out.replace(/^[ \t]*const shellspaceButton = \(\) => \{\r?\n(?:[ \t]*[^\r\n]*\r?\n){7}[ \t]*\};\r?\n/m, "");
+  out = out.replace(/^[ \t]*\.when\(panelIcons && enabled\.includes\("shellspace"\), el => el\.child\(shellspaceButton\(\)\)\)\r?\n/m, "");
+  return out;
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const [kind, file] = process.argv.slice(2);
-  if (!file || !["tabs", "layout"].includes(kind)) throw new Error("Usage: node patch-herdr.mjs <tabs|layout> <file>");
+  if (!file || !["side", "unpatch-tabs", "layout"].includes(kind)) {
+    throw new Error("Usage: node patch-herdr.mjs <side|unpatch-tabs|layout> <file>");
+  }
   const source = readFileSync(file, "utf8").replace(/^\uFEFF/, "");
-  const patched = kind === "tabs" ? patchSheetTabsSource(source) : JSON.stringify(patchLayoutObject(JSON.parse(source)), null, 2) + "\n";
+  const patched = kind === "side"
+    ? patchSheetSideSource(source)
+    : kind === "unpatch-tabs"
+      ? unpatchSheetTabsSource(source)
+      : JSON.stringify(patchLayoutObject(JSON.parse(source)), null, 2) + "\n";
   if (source !== patched) writeFileSync(file, patched);
 }

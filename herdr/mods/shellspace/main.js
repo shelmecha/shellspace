@@ -1,6 +1,6 @@
 import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { appHome, checking, closeOverlay, exec, home, layout, pickFiles, pickFolder, props, shared, theme, watchFolder, window } from "herdr";
+import { appHome, checking, closeOverlay, exec, home, layout, pickFiles, pickFolder, props, run, shared, theme, watchFolder, window } from "herdr";
 import { computePinRows, parsePinsCache, serializePinsCache } from "./pins.js";
 
 const cacheKey = "shellspace.pins.v1";
@@ -40,7 +40,7 @@ export default class Shellspace extends View {
   useBridge = false;
 
   init() {
-    if (checking()) return;
+    if (checking() || props()?.part === "top") return;
     try { this.pins = parsePinsCache(localStorage.getItem(cacheKey)); } catch { /* Storage is optional. */ }
   }
 
@@ -248,14 +248,16 @@ export default class Shellspace extends View {
   }
 
   render(cx) {
+    const { bare, overlay, part, dockId } = props() ?? {};
+    if (part === "top") return div().id("shellspace-top-drag").size_full();
     const t = /** @type {Record<string, `#${string}`>} */ (theme());
-    const { bare, overlay } = props() ?? {};
     const rows = computePinRows(this.pins, checking() ? "" : home());
     if (!checking()) {
-      const root = bare ? layout() : null;
-      const panel = root ? findNode(root, "panel") : null;
+      const root = (bare || dockId) ? layout() : null;
+      const dock = dockId && root ? findNode(root, dockId) : null;
+      const panel = !dock && bare && root ? findNode(root, "panel") : null;
       const body = panel ? findNode(panel, "panel-body") : null;
-      const shown = !bare || !panel || (!panel.hidden && body?.active === "shellspace");
+      const shown = dock ? !dock.hidden : (!bare || !panel || (!panel.hidden && body?.active === "shellspace"));
       const justOpened = shown && !this.wasShown;
       this.wasShown = shown;
       const now = Date.now();
@@ -266,17 +268,20 @@ export default class Shellspace extends View {
       this.ensureWatch(cx, shown);
     }
     const pick = (_e, cx) => this.pickAndPin(cx);
-    const compactHeader = this.width < 245;
+    const closeAction = dockId
+      ? () => run("layout.hide", { id: dockId })
+      : (!bare && overlay ? () => closeOverlay(overlay) : null);
+    const compactHeader = this.width < (closeAction ? 265 : 245);
     const error = this.actionError || this.listError;
-    return v_flex().id("shellspace").size_full().min_h(0).overflow_hidden().text_color(t.foreground).text_size(13)
+    return v_flex().id("shellspace").size_full().min_h(0).overflow_hidden().bg(t.background).text_color(t.foreground).text_size(13)
       .on_size_change(({ width }, cx) => {
         if (width > 0 && width !== this.width) {
           this.width = width;
           cx.notify();
         }
       })
-      .when(!bare, (el) => el.rounded(10).bg(t.background).border_1().border_color(t.border))
-      .child(h_flex().h(bare ? 32 : 40).flex_none().pl(14).pr(6).gap(compactHeader ? 4 : 6).items_center()
+      .when(!bare, (el) => el.rounded(10).border_1().border_color(t.border))
+      .child(h_flex().h(bare ? 32 : 40).flex_none().pl(14).pr(closeAction ? 8 : 6).gap(compactHeader ? 4 : 6).items_center()
         .when(bare, (el) => el.text_size(12.5))
         .child(icon("sticky-note").size(14).flex_none().text_color(t.muted))
         .child((bare ? div().font_medium() : div().font_semibold()).flex_none().child("Shellspace"))
@@ -293,8 +298,9 @@ export default class Shellspace extends View {
             .accessibility_label("Pin file").tooltip("Pin file")
             .text_size(12).text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground))
             .on_mouse_down("left", stop).on_click(pick).child(icon("plus").size(13).flex_none()).child("Pin"))
-        .when(!bare && Boolean(overlay), (el) => el.child(button("shellspace-close", "Close Shellspace")
-          .cursor_pointer().on_click(() => closeOverlay(overlay)).child(icon("close").size(12)))))
+        .when(Boolean(closeAction), (el) => el.child(button("shellspace-close", dockId ? "Hide Shellspace" : "Close Shellspace")
+          .text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.foreground))
+          .cursor_pointer().on_click(closeAction).child(icon("close").size(12)))))
       .child(div().h(1).w_full().flex_none().bg(t.border))
       .when(Boolean(error), (el) => el.child(div().px(14).py(6).text_size(11.5)
         .text_color(t.blocked ?? t.dim).child(error)))
