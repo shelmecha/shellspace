@@ -12,7 +12,7 @@ Pick a project, see what you left there, and open PowerShell in the right direct
 
 ![Shellspace switches to Studio, saves a mint note, resizes it by dragging, then reopens the project with the note intact.](docs/tour.gif)
 
-<p align="center"><sub>14-second tour with sample data &nbsp;·&nbsp; <a href="docs/board.png">Static screenshot</a> &nbsp;·&nbsp; Windows x64 beta</sub></p>
+<p align="center"><sub>14-second tour with sample data &nbsp;·&nbsp; <a href="docs/board.png">Static board example</a> &nbsp;·&nbsp; Windows x64 beta</sub></p>
 
 ## Quick start
 
@@ -30,7 +30,7 @@ Already have a packaged build? Extract the ZIP and run **Shellspace.exe**. The s
 ### Try it in a minute
 
 1. **Save a folder.** Press <kbd>F</kbd>, paste its path or choose **Browse**, then press <kbd>Ctrl</kbd> + <kbd>S</kbd>.
-2. **Leave yourself a note.** Press <kbd>N</kbd>, type a reminder, choose a color, and save. Drag the bottom-right corner to resize it.
+2. **Leave yourself a note.** Press <kbd>N</kbd>, type a reminder, choose a color, and press <kbd>Ctrl</kbd> + <kbd>S</kbd>. Drag the bottom-right corner to resize it.
 3. **Get back to work.** Press <kbd>O</kbd> to launch PowerShell in that folder. Next time you open Shellspace, select the same favorite to see your note again.
 
 The **Global board** is your starting point. Use it for reminders that belong everywhere. Selecting a folder switches boards without launching anything.
