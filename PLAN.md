@@ -8,6 +8,6 @@ When the controls change, check the [static example](docs/board.png) and [offlin
 
 1. **Rehearse the exact ZIP on a clean Windows account.** Use only synthetic data. Verify the checksum before extracting. Browse and select a folder, launch the visible PowerShell window, confirm its directory, save a colored note, drag its corner and restart. Repeat after replacing the binary. Test a fresh account before claiming clean-machine support.
 2. **Observe first use.** Have a new tester add a favorite, save a note and find it again without instructions. Record any hesitation. Do not contact testers without permission.
-3. **Before distributing binaries**, confirm the release name, distribution terms, third-party obligations, signing and feedback channel. Review the exact package and outgoing history for private material. A hosted release and installing on other systems are separate decisions.
+3. **Before the next binary release**, recheck usage terms, runtime notices, signing, feedback and the exact package. Compare the public download with its SHA-256 file. A hosted release and installing on other systems are separate decisions.
 
 Defer plugins, agent management, cloud sync and a settings screen until the core workflow justifies them.
