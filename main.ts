@@ -3,7 +3,7 @@ import { board, verticalTarget, type BoardState, type InlineNote } from "./board
 import { form, toggleBullet, type FormData } from "./forms"
 import { paper } from "./paper"
 import { formatNote } from "./formatting"
-import { request, browse, ConflictError } from "./backend"
+import { request, browse, ConflictError, readFavorites } from "./backend"
 import { copyBoard } from "./recovery"
 import { version } from "./package.json"
 
@@ -298,7 +298,16 @@ export function mount(renderer: CliRenderer, send: (action: object) => Omit<Retu
     }
   })
   draw()
-  return {state, act}
+  function refreshFavorites(read: () => BoardState["folders"]) {
+    if (modal || draft || renderer.isDestroyed) return
+    try {
+      const next = read()
+      if (JSON.stringify(next) === JSON.stringify(snapshot.folders)) return
+      snapshot = send({op:"load"})
+      draw()
+    } catch { /* Retry after a transient read failure. F5 reports persistent errors. */ }
+  }
+  return {state, act, refreshFavorites}
 }
 
 async function run(args: string[]) {
@@ -350,8 +359,10 @@ async function run(args: string[]) {
   if (!process.stdin.isTTY || !process.stdout.isTTY) throw new Error("Open Shellspace in an interactive terminal.")
   const renderer = await createCliRenderer({useMouse:true, enableMouseMovement:true, consoleMode:"disabled", exitOnCtrlC:false})
   try {
-    mount(renderer, action => request(action, root))
-    await renderer.closed
+    const app = mount(renderer, action => request(action, root))
+    const poll = setInterval(() => app.refreshFavorites(() => readFavorites(root)), 1100)
+    try { await renderer.closed }
+    finally { clearInterval(poll) }
   } finally {
     if (!renderer.isDestroyed) renderer.destroy()
   }

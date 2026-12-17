@@ -3,7 +3,7 @@ function pin(value) {
       typeof value.name !== "string" || !value.name || typeof value.path !== "string" ||
       !value.path || value.path.includes("\0") || typeof value.exists !== "boolean") return null;
   const { id, name, path, exists } = value;
-  return { id, name, path, exists };
+  return { id, name, path, exists, kind: value.kind === "folder" ? "folder" : "file" };
 }
 
 export function parsePinsCache(raw) {

@@ -6,12 +6,42 @@ import { dirname, isAbsolute, join, resolve } from "node:path"
 const directoryUnavailable = "Folder unavailable. Edit the favorite to update its path."
 const pickerUnavailable = "Browse unavailable. Paste the folder path instead."
 
-export function isFile(path: string): boolean {
-  return Boolean(path && !path.includes("\0") && statSync(path, { throwIfNoEntry: false })?.isFile())
+function pathStat(path: string) {
+  try {
+    if (path && !path.includes("\0")) return statSync(path, { throwIfNoEntry: false })
+  } catch { /* Treat unreachable paths as unavailable. */ }
 }
 
-export function revealInExplorer(path: string, selectItems?: (pidl: NonNullable<ReturnType<typeof ptr>> | bigint) => number): void {
-  if (!isFile(path)) throw new Error("File unavailable. It may have been moved or deleted.")
+export function isFile(path: string): boolean {
+  return pathStat(path)?.isFile() === true
+}
+
+export function isDirectory(path: string): boolean {
+  return pathStat(path)?.isDirectory() === true
+}
+
+function shellOpenFolder(path: string): bigint {
+  const shell = dlopen("shell32.dll", {
+    ShellExecuteW: { args: ["ptr", "ptr", "ptr", "ptr", "ptr", "i32"], returns: "i64" },
+  })
+  try {
+    const verb = wide("open")
+    const folder = wide(path)
+    return shell.symbols.ShellExecuteW(null, ptr(verb), ptr(folder), null, null, 1)
+  } finally { shell.close() }
+}
+
+export function revealInExplorer(
+  path: string,
+  selectItems?: (pidl: NonNullable<ReturnType<typeof ptr>> | bigint) => number,
+  openDirectory: (path: string) => number | bigint = shellOpenFolder,
+): void {
+  const stat = pathStat(path)
+  if (stat?.isDirectory()) {
+    if (openDirectory(resolve(path)) <= 32) throw new Error("Could not open folder in File Explorer.")
+    return
+  }
+  if (!stat?.isFile()) throw new Error("File unavailable. It may have been moved or deleted.")
   const ole = dlopen("ole32.dll", {
     CoInitializeEx: { args: ["ptr", "u32"], returns: "i32" },
     CoUninitialize: { args: [], returns: "void" },
@@ -156,9 +186,7 @@ export function readTextFromClipboard(driver?: ClipboardDriver): string | null {
   } finally { user?.close() }
 }
 
-function isDirectory(path: string): boolean {
-  return Boolean(path && !path.includes("\0") && statSync(path, { throwIfNoEntry: false })?.isDirectory())
-}
+
 
 function systemPowerShell(): string {
   const root = process.env.SystemRoot

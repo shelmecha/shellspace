@@ -1,6 +1,8 @@
 # Changelog
 
-## [0.1.0-beta.2] - 2026-12-18
+## [0.1.0-beta.2] - 2026-12-18 (Unreleased)
+
+- Add **Save to Shellspace** to the Windows File Explorer context menu (`./explorer/install.ps1`). Pin files and folders in the same Herdr pane. Pinned folders also appear in Shellspace Favorites.
 
 - Add a Herdr Desktop sticky-note toolbar button and side pane (`./herdr/install.ps1`) for a shared global list of pinned files with 1-click path copy, parent-folder disambiguation, missing-file status and File Explorer item selection.
 - Add headless pinned-file commands (`--pins-list`, `--pins-add`, `--pins-remove`, `--reveal`, `--copy-path`) backed by Win32 `SHOpenFolderAndSelectItems` and `SetClipboardData`, while keeping `--backup` and `--restore` compatible with `0.1.0-beta.1` databases.

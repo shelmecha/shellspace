@@ -41,21 +41,23 @@ If another window changes the note or removes its folder, the editor stays open 
 
 If a folder moves, press **E** to update its path. If Browse is unavailable, paste the path. Shellspace uses PowerShell 7 in its standard installation location when available, then Windows PowerShell. The launched shell loads its normal profile.
 
-## Pinned files
+## Pinned files and folders
 
 Use these commands with `Shellspace.exe` in PowerShell. Results are JSON.
 
 | Command | Effect |
 | --- | --- |
-| `--pins-list` | List all pins, including missing files |
-| `--pins-add <path...>` | Pin one or more existing files |
+| `--pins-list` | List all pins, including missing items |
+| `--pins-add <path...>` | Pin one or more existing files or folders. Folders are also added to Favorites. |
 | `--pins-remove <id>` | Remove a pin by its numeric ID |
-| `--reveal <path>` | Open File Explorer with the file selected |
+| `--reveal <path>` | Open a folder or reveal a selected file in File Explorer |
 | `--copy-path <path>` | Copy the path as text |
 
 Quote paths that contain spaces. To use a separate profile, put `--data-root <dir>` before the command or set `SHELLSPACE_DATA_ROOT`. The executable creates its `Shellspace` data subdirectory there.
 
-From a source checkout, the optional `./herdr/install.ps1` adds the Shellspace pane to Herdr Desktop's editor toolbar.
+From a source checkout, `./herdr/install.ps1` adds the optional Shellspace pane to Herdr Desktop. Use **+ Pin** for files and **Pin folder** for a folder.
+
+From the same checkout, run `npm run build` and `npm run build:explorer` before `./explorer/install.ps1` to add the optional Windows 11 **Save to Shellspace** context menu. Right-click a file, folder or folder background. If modern registration is unavailable, the command appears under **Show more options**. Run `./explorer/uninstall.ps1` to remove the menus. Unpinning a folder leaves its Favorites entry and notes in place.
 
 ## Backup and recovery
 

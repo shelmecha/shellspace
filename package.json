@@ -7,7 +7,8 @@
     "start": "node_modules\\@oven\\bun-windows-x64\\bin\\bun.exe main.ts",
     "test": "tsc --noEmit && node_modules\\@oven\\bun-windows-x64\\bin\\bun.exe test",
     "build": "node scripts/build.mjs",
-    "release": "npm test && npm run build && node scripts/verify-release.mjs"
+    "build:explorer": "powershell -NoProfile -ExecutionPolicy Bypass -File explorer/build.ps1",
+    "release": "npm run build:explorer && npm run build && npm test && node scripts/verify-release.mjs"
   },
   "dependencies": {
     "@opentui/core": "0.9.18",

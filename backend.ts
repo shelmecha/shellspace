@@ -3,12 +3,12 @@ import { mkdirSync, realpathSync, statSync } from "node:fs"
 import { homedir } from "node:os"
 import { basename, dirname, isAbsolute, join, resolve } from "node:path"
 import type { BoardState } from "./board"
-import { copyTextToClipboard, isFile, openFolder, revealInExplorer } from "./windows"
+import { copyTextToClipboard, isDirectory, isFile, openFolder, revealInExplorer } from "./windows"
 export { browse } from "./windows"
 
 type Folder = BoardState["folders"][number]
 type Note = BoardState["notes"][number] & { folder_id: number | null }
-export type PinnedFile = { id: number; name: string; path: string; exists: boolean }
+export type PinnedFile = { id: number; name: string; path: string; exists: boolean; kind: "file" | "folder" }
 type Snapshot = { folders: Folder[], notes: Note[], pins: PinnedFile[], saved: number | null }
 type ExternalAction = { op: "open", path: string } | { op: "reveal-file", path: string } | { op: "copy-path", path: string }
 type Action =
@@ -53,6 +53,12 @@ export function databasePath(root = process.env.SHELLSPACE_DATA_ROOT || process.
   return join(root, "Shellspace", "shellspace.sqlite3")
 }
 
+export function readFavorites(root?: string): Folder[] {
+  const db = new Database(databasePath(root), { readonly: true, strict: true })
+  try { return db.query<Folder, []>(folders + " ORDER BY id").all() }
+  finally { db.close() }
+}
+
 function saveFolder(db: Database, data: Extract<Action, {op:"folder"}>): number {
   const raw = data.path.trim().replace(/^(["'])(.*)\1$/, "$2")
   if (!raw) throw new Error("Choose an existing folder.")
@@ -93,20 +99,25 @@ function savePins(db: Database, data: Extract<Action, {op:"pin-file" | "pin-file
     const raw = picked.trim().replace(/^(["'])([\s\S]*)\1$/, "$2")
     const path = resolve(raw.replace(/^~(?=[\\/]|$)/, () => homedir()))
     let canonical: string
+    let directory: boolean
     try {
-      if (!raw || !isFile(path)) continue
+      if (!raw) continue
+      directory = isDirectory(path)
+      if (!directory && !isFile(path)) continue
       canonical = realpathSync.native(path).toLowerCase()
     } catch { continue }
     const prior = db.query<{ id: number }, [string]>("SELECT id FROM pinned_files WHERE canonical=?").get(canonical)
+    const name = (single && data.name?.trim()) || basename(path) || path
     if (prior) {
-      if (single) throw new Error("This file is already pinned.")
+      if (single && !directory) throw new Error("This file is already pinned.")
       saved = prior.id
     } else {
-      const name = (single && data.name?.trim()) || basename(path)
       saved = Number(db.run("INSERT INTO pinned_files(path,canonical,name) VALUES(?,?,?)", [path,canonical,name]).lastInsertRowid)
     }
+    if (directory) db.run("INSERT INTO folders(path,canonical,name) VALUES(?,?,?) ON CONFLICT(canonical) DO NOTHING",
+      [path, canonical, name])
   }
-  if (saved === undefined) throw new Error("Choose an existing file.")
+  if (saved === undefined) throw new Error("Choose an existing file or folder.")
   return saved
 }
 
@@ -169,13 +180,14 @@ export function request(input: object, testRoot?: string): Snapshot {
       saved: data.op === "load" ? null : mutate(db, data),
       folders: db.query<Folder, []>(folders + " ORDER BY id").all(),
       notes: db.query<Note, []>(notes + " ORDER BY id DESC").all(),
-      pins: db.query<Omit<PinnedFile, "exists">, []>("SELECT id,name,path FROM pinned_files ORDER BY id DESC").all(),
+      pins: db.query<Omit<PinnedFile, "exists" | "kind">, []>("SELECT id,name,path FROM pinned_files ORDER BY id DESC").all(),
     }))
     const snapshot = data.op === "load" ? run.deferred() : run.immediate()
     return { ...snapshot, pins: snapshot.pins.map(pin => {
-      let exists = false
-      try { exists = isFile(pin.path) } catch { /* Unreachable paths remain pinned. */ }
-      return { ...pin, exists }
+      let stat: ReturnType<typeof statSync> | undefined
+      try { stat = statSync(pin.path, { throwIfNoEntry: false }) } catch { /* Unreachable paths remain pinned. */ }
+      if (stat?.isDirectory()) return { ...pin, exists: true, kind: "folder" }
+      return { ...pin, exists: stat?.isFile() === true, kind: "file" }
     }) }
   } catch (e) {
     if ((e as { code?: string }).code === "SQLITE_BUSY") throw new Error("Board busy. Try again shortly.")

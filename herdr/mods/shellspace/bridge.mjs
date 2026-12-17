@@ -14,9 +14,10 @@ if (rawArgs[0] === "--data-root") {
 const [command, ...args] = rawArgs;
 const exe = fileURLToPath(new URL("./Shellspace.exe", import.meta.url));
 
-function isFile(path) {
-  try { return !!path && !path.includes("\0") && statSync(path, { throwIfNoEntry: false })?.isFile() === true; }
-  catch { return false; }
+function pathStat(path) {
+  try {
+    if (path && !path.includes("\0")) return statSync(path, { throwIfNoEntry: false });
+  } catch { /* Unreachable paths remain pinned. */ }
 }
 
 const revealScript = String.raw`
@@ -35,6 +36,12 @@ public static class ShellspaceReveal {
   static extern void ILFree(IntPtr pidl);
   [DllImport("shell32.dll")]
   static extern int SHOpenFolderAndSelectItems(IntPtr pidl, uint count, IntPtr children, uint flags);
+  [DllImport("shell32.dll", ExactSpelling=true, CharSet=CharSet.Unicode)]
+  static extern IntPtr ShellExecuteW(IntPtr hwnd, string verb, string path, string parameters, string directory, int show);
+  public static void OpenFolder(string path) {
+    if (ShellExecuteW(IntPtr.Zero, "open", path, null, null, 1).ToInt64() <= 32)
+      throw new InvalidOperationException("Could not open folder in File Explorer.");
+  }
   public static void Select(string path) {
     int status = CoInitializeEx(IntPtr.Zero, 6);
     if (status != 0 && status != 1 && status != unchecked((int)0x80010106))
@@ -50,34 +57,45 @@ public static class ShellspaceReveal {
   }
 }
 '@
-[ShellspaceReveal]::Select($env:SHELLSPACE_REVEAL_FILE)
+if ($env:SHELLSPACE_REVEAL_FOLDER -eq '1') {
+  [ShellspaceReveal]::OpenFolder($env:SHELLSPACE_REVEAL_PATH)
+} else {
+  [ShellspaceReveal]::Select($env:SHELLSPACE_REVEAL_PATH)
+}
 `;
 
 function reveal(path) {
-  if (!isFile(path)) throw new Error("File unavailable. It may have been moved or deleted.");
+  const stat = pathStat(path);
+  const directory = stat?.isDirectory();
+  if (!directory && !stat?.isFile()) throw new Error("File unavailable. It may have been moved or deleted.");
   const system = process.env.SystemRoot;
   if (!system || !isAbsolute(system)) throw new Error("Windows system folder unavailable.");
   const result = spawnSync(join(system, "System32", "WindowsPowerShell", "v1.0", "powershell.exe"), [
     "-NoProfile", "-NonInteractive", "-Sta", "-EncodedCommand", Buffer.from(revealScript, "utf16le").toString("base64"),
-  ], { env: { ...process.env, SHELLSPACE_REVEAL_FILE: resolve(path) }, encoding: "utf8", windowsHide: true, timeout: 20000 });
-  if (result.error || result.status !== 0) throw new Error("Could not reveal file in File Explorer.");
+  ], { env: { ...process.env, SHELLSPACE_REVEAL_PATH: resolve(path), SHELLSPACE_REVEAL_FOLDER: directory ? "1" : "0" }, encoding: "utf8", windowsHide: true, timeout: 20000 });
+  if (result.error || result.status !== 0) throw new Error(directory ? "Could not open folder in File Explorer." : "Could not reveal file in File Explorer.");
   return { ok: true };
 }
 
 function pinFiles(db, paths) {
   const find = db.prepare("SELECT id FROM pinned_files WHERE canonical=?");
   const insert = db.prepare("INSERT INTO pinned_files(path,canonical,name) VALUES(?,?,?)");
+  const favorite = db.prepare("INSERT INTO folders(path,canonical,name) VALUES(?,?,?) ON CONFLICT(canonical) DO NOTHING");
   let saved;
   for (const picked of paths) {
     const raw = picked.trim().replace(/^(["'])([\s\S]*)\1$/, "$2");
     if (!raw) continue;
     const path = resolve(raw.replace(/^~(?=[\\/]|$)/, () => homedir()));
-    if (!isFile(path)) continue;
+    const stat = pathStat(path);
+    const directory = stat?.isDirectory();
+    if (!directory && !stat?.isFile()) continue;
     let canonical;
     try { canonical = realpathSync.native(path).toLowerCase(); } catch { continue; }
-    saved = find.get(canonical)?.id ?? Number(insert.run(path, canonical, basename(path)).lastInsertRowid);
+    const name = basename(path) || path;
+    saved = find.get(canonical)?.id ?? Number(insert.run(path, canonical, name).lastInsertRowid);
+    if (directory) favorite.run(path, canonical, name);
   }
-  if (saved === undefined) throw new Error("Choose an existing file.");
+  if (saved === undefined) throw new Error("Choose an existing file or folder.");
   return saved;
 }
 
@@ -125,7 +143,12 @@ async function fallback() {
       db.exec("ROLLBACK");
       throw error;
     }
-    return { ok: true, pins: rows.map(row => ({ ...row, exists: isFile(row.path) })), saved };
+    const pins = rows.map(row => {
+      const stat = pathStat(row.path);
+      if (stat?.isDirectory()) return { ...row, exists: true, kind: "folder" };
+      return { ...row, exists: stat?.isFile() === true, kind: "file" };
+    });
+    return { ok: true, pins, saved };
   } finally { db.close(); }
 }
 

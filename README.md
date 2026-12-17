@@ -59,11 +59,15 @@ Click a sticky and type right where you clicked. Format text on the bottom row o
 | Save or confirm · cancel | <kbd>Ctrl</kbd> + <kbd>S</kbd> · <kbd>Esc</kbd> |
 | Refresh · quit the board | <kbd>F5</kbd> · <kbd>Q</kbd> |
 
-## Pinned files in Herdr Desktop
+## File and folder pins in Herdr Desktop
 
-Run `./herdr/install.ps1` from this checkout to add the Shellspace sticky-note button to Herdr Desktop's editor toolbar. The pane keeps one list across spaces. Use **+ Pin** to select files, then copy their paths, reveal them selected in File Explorer, or unpin them. Missing files stay listed until you unpin them.
+Run `./herdr/install.ps1` from this checkout to add the Shellspace sticky-note button to Herdr Desktop's editor toolbar. The pane keeps one list across spaces. Use **+ Pin** to select files or the **Pin folder** icon to choose a folder. Open a pinned folder, reveal a pinned file in File Explorer, copy its path or unpin it. Missing items stay listed until you unpin them. Pinned folders also appear in Shellspace Favorites.
 
-The installer uses `dist/Shellspace.exe` when built. Otherwise the pane uses Node.js 22.5+ with its built-in SQLite module. See the [offline guide](docs/guide.md#pinned-files) for the headless commands.
+The installer uses `dist/Shellspace.exe` when built. Otherwise the pane uses Node.js 22.5+ with its built-in SQLite module. See the [offline guide](docs/guide.md#pinned-files-and-folders) for the headless commands.
+
+### Save from File Explorer (unreleased)
+
+On Windows 11, build from this checkout with `npm run build` and `npm run build:explorer`, then run `./explorer/install.ps1`. Right-click a file, folder or folder background and choose **Save to Shellspace**. Use **Show more options** if Windows cannot register the modern menu, or use `-SkipAppx` to skip modern registration. Run `./explorer/uninstall.ps1` to remove the menus, or add `-Clean` to remove the installed binaries and assets. The native build uses Visual Studio C++ Build Tools and the Windows SDK. [Microsoft Explorer context menu documentation](https://learn.microsoft.com/en-us/windows/apps/desktop/modernize/integrate-packaged-app-with-file-explorer)
 
 ## Your notes stay local
 
@@ -80,7 +84,8 @@ The interface uses OpenTUI. The pinned Bun runtime handles SQLite and compiles t
 | --- | --- |
 | `npm test` | Type checks and isolated tests for the board, editor, storage and Windows integration |
 | `npm run build` | Standalone executable, Windows ZIP and SHA-256 checksum in `dist` |
-| `npm run release` | Test, build, extract, verify checksums and exercise backup and restore locally |
+| `npm run build:explorer` | Compile the optional Explorer DLL and helper and generate the manifest and icons |
+| `npm run release` | Build the app and Explorer integration, run tests, extract the ZIP and verify checksums, backup and restore |
 
 The beta is unsigned. The release command does not upload anything.
 

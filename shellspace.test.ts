@@ -3,7 +3,7 @@ import {mkdtempSync, rmSync} from "node:fs"
 import {tmpdir} from "node:os"
 import {join} from "node:path"
 import {createTestRenderer} from "@opentui/core/testing"
-import {request} from "./backend"
+import {readFavorites, request} from "./backend"
 import {mount} from "./main"
 import {TextareaRenderable} from "@opentui/core"
 
@@ -58,6 +58,26 @@ test("add a favorite, write and edit a note, reopen and remove the favorite", ()
     await key("F5")
     expect(state.folderId).toBeNull()
     expect(state.notes.length).toBe(1)
+  } finally { await t.dispose() }
+}), 15000)
+
+test("shows an external folder pin after the active draft closes", () => isolated(async tmp => {
+  const send = (data:object) => request(data,tmp)
+  const t = await createTestRenderer({width:80,height:24})
+  try {
+    const app = mount(t.renderer,send)
+    app.act("n")
+    await t.flush()
+    const draft = t.renderer.currentFocusedRenderable
+    send({op:"pin-file",path:tmp,name:"Explorer folder"})
+    app.refreshFavorites(() => readFavorites(tmp))
+    expect(app.state.folders).toEqual([])
+    expect(t.renderer.currentFocusedRenderable).toBe(draft)
+    app.act("cancel")
+    app.refreshFavorites(() => readFavorites(tmp))
+    await t.flush()
+    expect(app.state.folders[0]?.path).toBe(tmp)
+    expect(t.captureCharFrame()).toContain("Explorer folder")
   } finally { await t.dispose() }
 }), 15000)
 

@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test"
 import { computePinRows, parsePinsCache, serializePinsCache } from "./mods/shellspace/pins.js"
 
-const pin = (id: number, path: string, name = "file.txt", exists = true) => ({ id, path, name, exists })
+const pin = (id: number, path: string, name = "file.txt", exists = true, kind = "file") => ({ id, path, name, exists, kind })
 
 test("uses the shortest case-insensitive parent suffix and preserves row order", () => {
   const pins = [
@@ -18,6 +18,8 @@ test("uses the shortest case-insensitive parent suffix and preserves row order",
 })
 
 test("cache rejects malformed records and retains valid missing pins", () => {
+  const folder = pin(2, "C:\\docs", "docs", true, "folder")
+  expect(computePinRows(parsePinsCache(serializePinsCache([folder])))[0].kind).toBe("folder")
   const missing = pin(1, "C:\\docs\\file.txt", "file.txt", false)
   expect(parsePinsCache(serializePinsCache([missing]))).toEqual([missing])
   expect(parsePinsCache(JSON.stringify([missing, missing, null, { ...missing, id: 0 }, { ...missing, path: "bad\0path" }]))).toEqual([missing])
@@ -25,7 +27,7 @@ test("cache rejects malformed records and retains valid missing pins", () => {
 })
 
 test("headless main.ts CLI and Node bridge share SQLite pins and report errors cleanly", async () => {
-  const { mkdtempSync, rmSync, unlinkSync, writeFileSync } = await import("node:fs")
+  const { mkdirSync, mkdtempSync, rmdirSync, rmSync, unlinkSync, writeFileSync } = await import("node:fs")
   const { tmpdir } = await import("node:os")
   const { join, resolve } = await import("node:path")
   const { spawnSync } = await import("node:child_process")
@@ -36,6 +38,8 @@ test("headless main.ts CLI and Node bridge share SQLite pins and report errors c
   const bridgeMjs = resolve("herdr/mods/shellspace/bridge.mjs")
   const fileA = join(dir, "--weird, file 雪 & '1'.txt")
   const fileB = join(dir, "second.md")
+  const folder = join(dir, "Pinned & folder")
+  mkdirSync(folder)
   writeFileSync(fileA, "a")
   writeFileSync(fileB, "b")
 
@@ -52,15 +56,22 @@ test("headless main.ts CLI and Node bridge share SQLite pins and report errors c
     expect(added.body.pins[0]).toMatchObject({ name: "--weird, file 雪 & '1'.txt", path: fileA, exists: true })
 
     const viaBridge = runCli(process.execPath.endsWith("bun.exe") ? "node" : process.execPath, [
-      "--experimental-sqlite", bridgeMjs, "--data-root", dir, "add", fileA, fileB,
+      "--experimental-sqlite", bridgeMjs, "--data-root", dir, "add", fileA, fileB, folder,
     ])
     expect(viaBridge.status).toBe(0)
-    expect(viaBridge.body.pins).toHaveLength(2)
+    expect(viaBridge.body.pins).toHaveLength(3)
+    expect(viaBridge.body.pins[0]).toMatchObject({ path: folder, kind: "folder", exists: true })
+    const { Database } = await import("bun:sqlite")
+    const db = new Database(join(dir, "Shellspace", "shellspace.sqlite3"), { readonly: true })
+    try { expect(db.query("SELECT path FROM folders").all()).toEqual([{ path: folder }]) }
+    finally { db.close() }
+    rmdirSync(folder)
 
     unlinkSync(fileA)
     const listed = runCli("node", ["--experimental-sqlite", bridgeMjs, "--data-root", dir, "list"])
     expect(listed.status).toBe(0)
     expect(listed.body.pins.find((p: { path: string }) => p.path === fileA)?.exists).toBe(false)
+    expect(listed.body.pins[0]).toMatchObject({ path: folder, kind: "file", exists: false })
 
     const missingReveal = runCli(bunExe, [mainTs, "--data-root", dir, "--reveal", fileA])
     expect(missingReveal.status).toBe(1)
@@ -69,7 +80,7 @@ test("headless main.ts CLI and Node bridge share SQLite pins and report errors c
 
     const removed = runCli(bunExe, [mainTs, "--data-root", dir, "--pins-remove", String(added.body.saved)])
     expect(removed.status).toBe(0)
-    expect(removed.body.pins).toHaveLength(1)
+    expect(removed.body.pins).toHaveLength(2)
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

@@ -101,9 +101,18 @@ test("creates and frees Explorer PIDLs for literal file paths", () => {
   })
   expect(called).toBe(1)
   expect(() => revealInExplorer(file, () => -2147467259)).toThrow("HRESULT -2147467259")
-  for (const path of [absent, file + "\0suffix", folder]) {
+  for (const path of [absent, file + "\0suffix"]) {
     expect(() => revealInExplorer(path, () => { throw new Error("Unexpected PIDL") })).toThrow("File unavailable")
   }
+})
+
+test("opens a pinned directory directly and checks the ShellExecute result", () => {
+  const select = () => { throw new Error("Unexpected PIDL") }
+  revealInExplorer(folder, select, path => {
+    expect(path).toBe(folder)
+    return 33n
+  })
+  expect(() => revealInExplorer(folder, select, () => 32)).toThrow("Could not open folder in File Explorer.")
 })
 
 function runPickerProbe(replaceDialogCall: string): void {

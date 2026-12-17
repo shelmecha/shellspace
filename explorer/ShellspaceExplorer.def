@@ -1,0 +1,4 @@
+LIBRARY ShellspaceExplorer
+EXPORTS
+    DllGetClassObject PRIVATE
+    DllCanUnloadNow PRIVATE
