@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Highlight each feature in the demo with rounded [Termcn](https://www.termcn.dev/docs/components) cards and numbered badges.
+- Show the sticky workflow with short captions laid out using [Termcn](https://www.termcn.dev/docs/components) and rendered on canvas.
 - Keep selection and undo history when expanding, shrinking or resizing the terminal. Ctrl+E toggles between both views.
 - Save a sticky's new dimensions with its draft. Esc cancels both. A failed save restores any neighboring resize preview.
 - Undo a formatting change in one step. Italic preserves underscores inside identifiers.
