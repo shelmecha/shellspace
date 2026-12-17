@@ -8,7 +8,7 @@
 - **Storage** — `backend.ts` uses the existing SQLite tables, adds missing note sizes, and checks the original row before a write. Tests cover two windows, interrupted transactions, moving notes to Global, and restoring a snapshot without overwrite. All fixtures are disposable.
 - **Windows** — A hidden PowerShell child confirmed the exact working directory. The real system picker on a separate test desktop returned both a seeded and a changed Unicode path, and canceled cleanly. The shell's visible console and user-specific profile behavior remain unverified.
 - **UI** — OpenTUI renderer frames at 60×20, 80×24 and 120×35 exercise empty, populated, selected and modal states. A hidden ConPTY test saved a favorite and note, exited and verified both on restart with the development tools removed from PATH. These checks use synthetic data. The browser and Electron geometry tool has no terminal mode.
-- **Package** — Run `npm run release` to rebuild, extract, check hashes and exercise backup and restore. The ZIP and its SHA-256 file are generated under `dist`. The [private repository](https://github.com/shelmecha/shellspace) has Windows checks for pull requests. The manual or tag workflow builds a package artifact. Neither workflow publishes a GitHub Release.
+- **Package** — Run `npm run release` to rebuild, extract, check hashes and exercise backup and restore. The ZIP and its SHA-256 file are generated under `dist`. The [GitHub repository](https://github.com/shelmecha/shellspace) has Windows checks for pull requests. The manual or tag workflow builds a package artifact. Neither workflow publishes a GitHub Release.
 
 ## Windows rehearsal
 
@@ -18,6 +18,6 @@ For conflict recovery, a second SQLite connection changed the open note. The pac
 
 ## Boundaries
 
-This is a private beta with no live deployment. The next checks in [PLAN](PLAN.md) are unassigned. Keep the existing user database and working terminals untouched during testing. New fixtures must use an isolated data root. The README tour uses synthetic folders and notes rendered by OpenTUI. The package includes a standalone guide and a static example.
+The Windows beta source is public. There is no live deployment. The next checks in [PLAN](PLAN.md) are unassigned. Keep the existing user database and working terminals untouched during testing. New fixtures must use an isolated data root. The README tour uses synthetic folders and notes rendered by OpenTUI. The package includes a standalone guide and a static example.
 
-The GitHub history starts with the Windows beta. Earlier development history, prototype files and design discussions remain local. Only `main` is intended for the private remote.
+The GitHub history starts with the Windows beta. Earlier development history, prototype files and design discussions remain local. Only `main` is intended for the GitHub remote.
