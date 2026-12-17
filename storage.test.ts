@@ -1,0 +1,123 @@
+import { afterEach, beforeEach, expect, test } from "bun:test"
+import { Database } from "bun:sqlite"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { dirname, join } from "node:path"
+import { databasePath, request } from "./backend"
+import { copyBoard } from "./recovery"
+
+let root: string
+let project: string
+let backup: string
+const send = (data: object) => request(data, root)
+const load = () => send({op:"load"})
+
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), "Shellspace & 雪 "))
+  project = join(root, "Work [1] %TEMP%")
+  mkdirSync(project)
+  backup = join(root, "snapshot ' 1.sqlite3")
+})
+afterEach(() => rmSync(root, {recursive:true, force:true}))
+
+test("opens a pre-resize board without dropping IDs, Unicode, links or the original favorite", () => {
+  const file = databasePath(root)
+  mkdirSync(dirname(file))
+  const db = new Database(file)
+  db.exec(`
+    CREATE TABLE folders(id INTEGER PRIMARY KEY AUTOINCREMENT, path TEXT NOT NULL,
+      canonical TEXT UNIQUE NOT NULL, name TEXT NOT NULL);
+    CREATE TABLE notes(id INTEGER PRIMARY KEY AUTOINCREMENT,
+      folder_id INTEGER REFERENCES folders(id) ON DELETE SET NULL, body TEXT NOT NULL,
+      color INTEGER NOT NULL CHECK(color BETWEEN 0 AND 3));
+    INSERT INTO folders VALUES(7,'C:\\Offline','c:\\offline','Archive');
+    INSERT INTO notes VALUES(11,7,'昔',2);
+  `)
+  db.close()
+  const first = load()
+  expect(first.folders[0].id).toBe(7)
+  expect(first.notes[0]).toEqual({id:11,folder_id:7,body:"昔",color:2,width:null,height:null})
+  expect(send({op:"note", body:"next", color:1, folder:7}).saved).toBe(12)
+  expect(load().notes[1]).toEqual(first.notes[0])
+})
+
+test("keeps paths literal, rejects duplicates and preserves an offline rename", () => {
+  const prior = send({op:"folder",path:'"' + project + '"'}).folders[0]
+  expect(prior.path).toBe(project)
+  expect(()=>send({op:"folder",path:project.toUpperCase()})).toThrow("already")
+  renameSync(project, project + "-offline")
+  const renamed = send({op:"folder",path:project,name:"Away",prior}).folders[0]
+  expect(renamed).toEqual({...prior,name:"Away"})
+  expect(()=>send({op:"remove-folder",prior})).toThrow("F5")
+  expect(()=>send({op:"open",path:project})).toThrow("unavailable")
+  expect(()=>send({op:"folder",path:""})).toThrow("existing")
+})
+
+test("rejects stale edits and resizes, and moves notes and their sizes to Global on removal", () => {
+  const favorite = send({op:"folder",path:project}).folders[0]
+  const marker = join(project, "untouched.txt")
+  writeFileSync(marker,"keep")
+  const original = {op:"note",folder:favorite.id,body:"original",color:2}
+  const prior = send(original).notes[0]
+  const edited = send({...original,body:"saved",prior}).notes[0]
+  expect(()=>send({...original,body:"stale",prior})).toThrow("F5")
+  expect(()=>send({op:"resize",prior,width:14,height:4})).toThrow("F5")
+  const resized = send({op:"resize",prior:edited,width:14,height:4}).notes[0]
+  const moved = send({op:"remove-folder",prior:favorite})
+  expect(moved.notes[0]).toEqual({...resized,folder_id:null})
+  expect(readFileSync(marker,"utf8")).toBe("keep")
+  expect(()=>send({...original,prior:resized})).toThrow("F5")
+  expect(()=>send({op:"resize",prior:resized,width:18,height:7})).toThrow("F5")
+  expect(()=>send({op:"remove-note",folder:favorite.id,prior:resized})).toThrow("F5")
+  expect(()=>send(original)).toThrow("F5")
+  expect(load().notes).toEqual(moved.notes)
+})
+
+test("failed and interrupted edits leave committed text intact", () => {
+  const prior = send({op:"note",body:"Saved",folder:null,color:3}).notes[0]
+  expect(()=>send({op:"note",body:"   ",folder:null,color:1,prior})).toThrow("Write")
+  expect(()=>send({op:"note",body:"invalid",folder:null,color:4,prior})).toThrow()
+  const db = new Database(databasePath(root))
+  db.exec("BEGIN IMMEDIATE; UPDATE notes SET body='unfinished'")
+  try {
+    expect(load().notes[0]).toEqual(prior)
+    expect(()=>send({op:"remove-note",folder:null,prior})).toThrow("busy")
+  } finally { db.close() }
+  expect(load().notes[0]).toEqual(prior)
+})
+
+test("a verified backup includes committed WAL changes and restores with no overwrite", () => {
+  const folder = send({op:"folder",path:project,name:"Studio"}).saved
+  const prior = send({op:"note",folder,body:"First\n雪",color:3}).notes[0]
+  send({op:"resize",prior,width:32,height:8})
+  const live = new Database(databasePath(root))
+  try {
+    live.exec("PRAGMA journal_mode=WAL; INSERT INTO notes(folder_id,body,color) VALUES(NULL,'global',0)")
+    expect(existsSync(databasePath(root)+"-wal")).toBeTrue()
+    expect(copyBoard("--backup",backup,root)).toBe(backup)
+  } finally { live.close() }
+  const expected = load()
+  expect(()=>copyBoard("--backup",backup,root)).toThrow("exists")
+  expect(()=>copyBoard("--restore",backup,root)).toThrow("exists")
+  const other = join(root,"New profile")
+  copyBoard("--restore",backup,other)
+  const restored = request({op:"load"},other)
+  expect(restored).toEqual(expected)
+  expect(restored.notes).toHaveLength(2)
+  expect(restored.notes[1]).toMatchObject({body:"First\n雪",color:3,width:32,height:8,folder_id:folder})
+}, 20000) // Includes two durable snapshots and checks on both sides of each copy.
+
+test("corrupt inputs and unrelated databases cannot replace or create a board", () => {
+  writeFileSync(backup, "broken database")
+  expect(()=>copyBoard("--restore",backup,root)).toThrow()
+  const other = join(root, "other.sqlite3")
+  const db = new Database(other)
+  db.exec("CREATE TABLE something (value TEXT)")
+  db.close()
+  expect(()=>copyBoard("--restore",other,root)).toThrow("Shellspace backup")
+  expect(existsSync(databasePath(root))).toBeFalse()
+  mkdirSync(dirname(databasePath(root)), {recursive:true})
+  writeFileSync(databasePath(root), "broken database")
+  expect(load).toThrow()
+  expect(readFileSync(databasePath(root),"utf8")).toBe("broken database")
+})
