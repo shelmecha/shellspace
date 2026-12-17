@@ -33,10 +33,15 @@ try {
   execFileSync(join(system,"tar.exe"), ["-xf",name], {cwd:tmp})
   unlinkSync(join(tmp,name))
   assert.deepEqual(readdirSync(tmp).sort(), [
-    "CHANGELOG.md","README.md","SHA256SUMS.txt","Shellspace.exe","THIRD-PARTY-NOTICES.txt","docs",
+    "BETA-TERMS.md","CHANGELOG.md","README.md","SHA256SUMS.txt","Shellspace.exe","THIRD-PARTY-NOTICES.txt","docs",
   ])
   assert.deepEqual(readdirSync(join(tmp,"docs")), ["board.png"])
   assert.equal(hash(join(tmp,"README.md")),hash(resolve("docs","guide.md")))
+  assert.equal(hash(join(tmp,"BETA-TERMS.md")),hash(resolve("BETA-TERMS.md")))
+  const notices = readFileSync(join(tmp,"THIRD-PARTY-NOTICES.txt"),"utf8")
+  for (const text of ["GNU LIBRARY GENERAL PUBLIC LICENSE", "GNU LESSER GENERAL PUBLIC LICENSE", "PATENTS-LIBWEBP", "AUTHORS-LIBWEBP", "FFMPEG-SOURCE.md", "MIT license terms for Bun", "sync-webkit-source"]) {
+    assert.ok(notices.includes(text), "Missing runtime notice: " + text)
+  }
   assert.equal(hash(exe),hash(resolve("dist","Shellspace.exe")))
   assert.equal(readFileSync(join(tmp,"SHA256SUMS.txt"),"utf8").trim(), hash(exe) + "  Shellspace.exe")
   assert.equal(run(first, ["--version"]),pkg.version)
