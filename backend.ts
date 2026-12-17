@@ -14,7 +14,7 @@ type Action =
   | { op: "open", path: string }
   | { op: "folder", path: string, name?: string, prior?: Folder }
   | { op: "remove-folder", prior: Folder }
-  | { op: "note", folder: number | null, body: string, color: number, prior?: Note }
+  | { op: "note", folder: number | null, body: string, color: number, prior?: Note, size?: { width: number, height: number } }
   | { op: "remove-note", folder: number | null, prior: Note }
   | { op: "resize", prior: Note, width: number, height: number }
 
@@ -68,6 +68,15 @@ function saveFolder(db: Database, data: Extract<Action, {op:"folder"}>): number 
   return Number(db.run("INSERT INTO folders(path,canonical,name) VALUES(?,?,?)", [path,canonical,name]).lastInsertRowid)
 }
 
+function saveSize(db: Database, id: number, {width, height}: {width: number, height: number}) {
+  if (![width, height].every(n => Number.isSafeInteger(n) && n > 0))
+    throw new Error("Invalid note dimensions.")
+  db.run("INSERT INTO note_sizes(note_id,width,height) VALUES(?,?,?) " +
+    "ON CONFLICT(note_id) DO UPDATE SET width=excluded.width, height=excluded.height",
+    [id, width, height])
+  return id
+}
+
 function mutate(db: Database, data: Exclude<Action, {op:"load" | "open"}>): number | null {
   // Compare the complete original row under the write lock, including size and board.
   if (data.prior) {
@@ -86,24 +95,20 @@ function mutate(db: Database, data: Exclude<Action, {op:"load" | "open"}>): numb
       if (data.prior) {
         if (data.prior.folder_id !== data.folder) throw new ConflictError(changed)
         db.run("UPDATE notes SET body=?,color=? WHERE id=?", [data.body,data.color,data.prior.id])
-        return data.prior.id
+        return data.size ? saveSize(db, data.prior.id, data.size) : data.prior.id
       }
       if (data.folder !== null && !db.query("SELECT 1 FROM folders WHERE id=?").get(data.folder))
         throw new ConflictError("Folder removed. Cancel and refresh with F5.")
-      return Number(db.run("INSERT INTO notes(folder_id,body,color) VALUES(?,?,?)",
+      const id = Number(db.run("INSERT INTO notes(folder_id,body,color) VALUES(?,?,?)",
         [data.folder,data.body,data.color]).lastInsertRowid)
+      return data.size ? saveSize(db, id, data.size) : id
     }
     case "remove-note":
       if (data.prior.folder_id !== data.folder) throw new Error(changed)
       db.run("DELETE FROM notes WHERE id=?", [data.prior.id])
       return null
     case "resize":
-      if (![data.width, data.height].every(n => Number.isSafeInteger(n) && n > 0))
-        throw new Error("Invalid note dimensions.")
-      db.run("INSERT INTO note_sizes(note_id,width,height) VALUES(?,?,?) " +
-        "ON CONFLICT(note_id) DO UPDATE SET width=excluded.width, height=excluded.height",
-        [data.prior.id, data.width, data.height])
-      return data.prior.id
+      return saveSize(db, data.prior.id, data)
     default: throw new Error("Unknown action.")
   }
 }

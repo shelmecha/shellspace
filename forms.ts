@@ -7,10 +7,13 @@ import {
   TextRenderable,
   type BoxOptions,
   type KeyEvent,
+  type MouseEvent,
   type Renderable,
   type RenderContext,
   type TextOptions,
 } from "@opentui/core";
+import { paper, paperInk, paperShade } from "./paper";
+import { bindNoteFormatting } from "./formatting";
 
 export type FormData = {
   kind: "folder" | "note" | "confirm";
@@ -19,6 +22,8 @@ export type FormData = {
   name?: string;
   body?: string;
   color?: number;
+  cursor?: number;
+  conflict?: string;
   message?: string;
 };
 
@@ -29,12 +34,25 @@ const ink = "#ededed";
 const muted = "#9c9c9c";
 const mint = "#a7e7cc";
 const rose = "#f2b8c9";
-const swatches = [
-  { name: "Butter", color: "#f3df95" },
-  { name: "Mint", color: mint },
-  { name: "Pink", color: rose },
-  { name: "Lilac", color: "#cabcf0" },
-];
+const noteMuted = "#534853";
+
+export function toggleBullet(ctx: RenderContext, editor: TextareaRenderable) {
+  const marker = "• ";
+  const { row, col } = editor.logicalCursor;
+  const markWidth = editor.editBuffer.measureText(marker);
+  const hasMarker = editor.getTextRangeByCoords(row, 0, row, markWidth) === marker;
+  // A toolbar action changes the line prefix without replacing selected text.
+  ctx.clearSelection();
+  editor.clearSelection();
+  if (hasMarker) {
+    editor.editBuffer.deleteRange(row, 0, row, markWidth);
+  } else {
+    editor.setCursor(row, 0);
+    editor.insertText(marker);
+  }
+  editor.setCursor(row, hasMarker ? Math.max(0, col - markWidth) : col + markWidth);
+  editor.focus();
+}
 
 class FormOverlay extends BoxRenderable {
   override destroy(): void {
@@ -49,8 +67,12 @@ export function form(
   save: (result: FormData, saveCopy: boolean) => string | { conflict: string } | void,
   cancel: () => void,
   browse: (path: string) => Promise<string | null>,
+  shrink?: (draft: FormData) => void,
+  retained?: TextareaRenderable,
 ): BoxRenderable {
-  const notePadding = (height: number) => height < 22 ? 0 : 1;
+  const isNote = data.kind === "note";
+  let color = paper[data.color ?? 0] ? (data.color ?? 0) : 0;
+  let conflict = isNote ? data.conflict : undefined;
   const overlay = new FormOverlay(ctx, {
     position: "absolute", top: 0, left: 0, right: 0, bottom: 0, zIndex: 1000,
     alignItems: "center", justifyContent: "center", paddingY: 1,
@@ -59,9 +81,10 @@ export function form(
   });
   const panel = new BoxRenderable(ctx, {
     width: "94%", maxWidth: 76, maxHeight: "100%",
-    height: data.kind === "note" ? "100%" : "auto",
-    border: true, borderColor: outline, backgroundColor: surface,
-    paddingX: 2, paddingY: data.kind === "note" ? notePadding(ctx.height) : Number(data.kind === "confirm"),
+    height: isNote ? "100%" : "auto",
+    ...(isNote ? {} : { border: true, borderColor: outline }),
+    backgroundColor: isNote ? paper[color].color : surface,
+    paddingX: 2, paddingY: Number(isNote || data.kind === "confirm"),
     flexDirection: "column", overflow: "hidden",
   });
   overlay.add(panel);
@@ -75,22 +98,25 @@ export function form(
   }
 
   text(panel, data.title, {
-    attributes: TextAttributes.BOLD, marginBottom: 1, truncate: true,
+    attributes: TextAttributes.BOLD, marginBottom: 1, truncate: true, fg: isNote ? paperInk : ink,
   });
   const feedback = new TextRenderable(ctx, {
-    content: "", fg: rose, height: 2, flexShrink: 0, wrapMode: "word", selectable: false,
+    content: conflict ?? "", fg: isNote ? "#74152d" : rose, height: 2, flexShrink: 0, wrapMode: "word", selectable: false,
   });
   const controls: Renderable[] = [];
   let path: InputRenderable | undefined;
   let name: InputRenderable | undefined;
   let editor: TextareaRenderable | undefined;
-  let color = swatches[data.color ?? 0] ? (data.color ?? 0) : 0;
   let picking = false;
-  let conflict = false;
+
+  function readDraft() {
+    if (!editor) return { ...data };
+    return { ...data, body: editor.plainText, color, cursor: editor.cursorOffset, conflict };
+  }
 
   function submit(saveCopy = false) {
     if (picking) return;
-    const result = { ...data };
+    const result = readDraft();
     if (path && name) {
       result.path = cleanPath(path.value);
       result.name = name.value.trim();
@@ -100,15 +126,11 @@ export function form(
         return;
       }
     }
-    if (editor) {
-      result.body = editor.plainText;
-      result.color = color;
-    }
     const error = save(result, saveCopy);
     if (overlay.isDestroyed) return;
     if (typeof error === "object") {
-      conflict = true;
-      feedback.content = error.conflict;
+      conflict = error.conflict;
+      feedback.content = conflict;
     } else {
       feedback.content = error || "";
     }
@@ -122,6 +144,9 @@ export function form(
     if (key.name === "escape") {
       consume();
       cancel();
+    } else if (key.ctrl && key.name === "e" && editor && shrink) {
+      consume();
+      shrink(readDraft());
     } else if (key.ctrl && key.name === "g" && editor && conflict) {
       consume();
       submit(true);
@@ -142,37 +167,60 @@ export function form(
 
   function button(
     parent: BoxRenderable, label: string, layout: Pick<BoxOptions, "width" | "flexGrow">, action: () => void,
-    fill?: string,
+    fill?: string, appearance?: "swatch" | "quiet" | "save",
   ) {
     let hovered = false;
     let pressed = false;
+    function inside(event: MouseEvent) {
+      return event.x >= box.screenX && event.x < box.screenX + box.width
+        && event.y >= box.screenY && event.y < box.screenY + box.height;
+    }
     const box = new BoxRenderable(ctx, {
-      ...layout, height: 3, flexShrink: 0, focusable: true, border: true,
-      borderColor: fill ?? hairline, focusedBorderColor: fill ? surface : mint,
+      ...layout, height: 3, flexShrink: 0, focusable: true,
+      ...(appearance ? {} : { border: true, borderColor: fill ?? hairline, focusedBorderColor: fill ? surface : mint }),
       backgroundColor: fill ?? hairline, justifyContent: "center",
       onKeyDown: (key) => keys(key, action, true),
       onMouseDown(event) {
         if (event.button !== 0) return;
+        if (editor) event.preventDefault();
         pressed = true;
         box.focus();
       },
       onMouseUp(event) {
         if (event.button !== 0) return;
-        const activate = pressed && event.x >= box.screenX && event.x < box.screenX + box.width
-          && event.y >= box.screenY && event.y < box.screenY + box.height;
+        const activate = pressed && inside(event);
         pressed = false;
-        if (activate) action();
+        if (activate) {
+          action();
+          if (appearance === "swatch") editor?.focus();
+        }
       },
       onMouseOver() { hovered = true; paint(); },
-      onMouseOut() { hovered = false; pressed = false; paint(); },
+      onMouseOut(event) {
+        // Crossing the caption's edge also fires mouseout inside the button.
+        if (inside(event)) return;
+        hovered = false;
+        pressed = false;
+        paint();
+      },
     });
     const caption = text(box, label, { fg: fill ? surface : ink, textAlign: "center" });
     function paint() {
-      box.backgroundColor = fill ?? (hovered || box.focused ? "#343434" : hairline);
+      const active = hovered || box.focused;
+      if (appearance) {
+        box.backgroundColor = appearance === "quiet" ? "transparent"
+          : appearance === "swatch" ? paperShade(fill!, active) : active ? "#413740" : paperInk;
+        caption.fg = appearance === "save" ? ink : paperInk;
+        caption.attributes = (active ? TextAttributes.UNDERLINE : 0)
+          | ((appearance === "save" || box.focused) ? TextAttributes.BOLD : 0);
+        return;
+      }
+      box.backgroundColor = fill ?? (active ? "#343434" : hairline);
       box.borderColor = fill ?? (hovered ? muted : hairline);
     }
     box.on("focused", paint);
     box.on("blurred", paint);
+    if (appearance) paint();
     parent.add(box);
     controls.push(box);
     return caption;
@@ -257,21 +305,38 @@ export function form(
 
   if (data.kind === "folder") {
     folderForm();
-  } else if (data.kind === "note") {
-    editor = new TextareaRenderable(ctx, {
-      ...fieldStyle, initialValue: data.body ?? "", placeholder: "Write a note…",
-      flexGrow: 1, wrapMode: "word", onKeyDown: (key) => keys(key),
+  } else if (isNote) {
+    const slot = new BoxRenderable(ctx, { flexGrow: 1, flexShrink: 1, minHeight: 3 });
+    panel.add(slot);
+    const noteEditor = retained ?? new TextareaRenderable(ctx, {
+      backgroundColor: paper[color].color, focusedBackgroundColor: paper[color].color,
+      textColor: paperInk, focusedTextColor: paperInk, placeholderColor: noteMuted, cursorColor: paperInk,
+      selectionBg: paperInk, selectionFg: ink,
+      initialValue: data.body ?? "", placeholder: "Write a note…",
+      position: "absolute", wrapMode: "word",
     });
-    field(panel, editor, { flexGrow: 1, flexShrink: 1, minHeight: 3 });
-    const palette = row({ marginTop: 1 });
-    const captions = swatches.map((swatch, index) => {
+    editor = noteEditor;
+    if (!retained) bindNoteFormatting(ctx, noteEditor);
+    noteEditor.parent?.remove(noteEditor);
+    noteEditor.left = noteEditor.top = 0;
+    noteEditor.width = noteEditor.height = "100%";
+    noteEditor.onKeyDown = key => keys(key);
+    noteEditor.onMouseDown = event => { if (event.button === 0) noteEditor.focus(); };
+    slot.add(noteEditor);
+    controls.push(noteEditor);
+    panel.add(feedback);
+    const palette = row();
+    const captions = paper.map(({ color: tint }, index) => {
       return button(palette, swatchName(index), { width: 0, flexGrow: 1 }, () => {
         color = index;
+        panel.backgroundColor = tint;
+        noteEditor.backgroundColor = tint;
+        noteEditor.focusedBackgroundColor = tint;
         captions.forEach((caption, i) => { caption.content = swatchName(i); });
-      }, swatch.color);
+      }, tint, "swatch");
     });
     function swatchName(index: number) {
-      return (index === color ? "* " : "") + swatches[index].name;
+      return (index === color ? "✓ " : "") + paper[index].name;
     }
   } else {
     const message = data.message ?? "Remove this item?";
@@ -286,12 +351,19 @@ export function form(
     }
   }
 
-  panel.add(feedback);
-  const actions = row({ justifyContent: "flex-end", alignItems: "center" });
-  text(actions, "Tab to move", { fg: muted, flexGrow: 1 });
-  button(actions, "Cancel Esc", { width: 14 }, cancel);
+  if (!isNote) panel.add(feedback);
+  const actions = row({ justifyContent: "flex-end", alignItems: "center", marginTop: Number(isNote) });
+  if (isNote) {
+    button(actions, "• Bullet", { width: 8 }, () => { if (editor) toggleBullet(ctx, editor); }, undefined, "quiet");
+    if (shrink) button(actions, "Shrink", { width: 9 }, () => shrink(readDraft()), undefined, "quiet");
+    actions.add(new BoxRenderable(ctx, { flexGrow: 1 }));
+  } else {
+    text(actions, "Tab to move", { fg: muted, flexGrow: 1 });
+  }
+  button(actions, "Cancel Esc", { width: 14 }, cancel, undefined, isNote ? "quiet" : undefined);
   const removing = data.kind === "confirm";
-  button(actions, removing ? "Remove Ctrl+S" : "Save Ctrl+S", { width: 17 }, submit, removing ? rose : mint);
+  const primaryAction = removing ? "Remove Ctrl+S" : isNote ? "✓ Save Ctrl+S" : "Save Ctrl+S";
+  button(actions, primaryAction, { width: 17 }, submit, removing ? rose : mint, isNote ? "save" : undefined);
 
   let started = false;
   let previousFocus: Renderable | null = null;
@@ -299,14 +371,12 @@ export function form(
     if (started || overlay.isDestroyed || !overlay.parent) return;
     started = true;
     previousFocus = ctx.currentFocusedRenderable;
-    ctx.clearSelection();
+    if (!retained) ctx.clearSelection();
     controls[0].focus();
+    if (!retained && editor && data.cursor !== undefined) editor.cursorOffset = data.cursor;
   }
   // The caller attaches the overlay. The size hook also covers deferred mounting.
-  overlay.onSizeChange = () => {
-    if (data.kind === "note") panel.paddingY = notePadding(overlay.height);
-    queueMicrotask(focusFirst);
-  };
+  overlay.onSizeChange = () => queueMicrotask(focusFirst);
   queueMicrotask(focusFirst);
   overlay.on("destroyed", () => queueMicrotask(() => {
     if (!ctx.currentFocusedRenderable && previousFocus?.parent && !previousFocus.isDestroyed) {

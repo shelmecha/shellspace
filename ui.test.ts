@@ -165,7 +165,8 @@ test.each([60, 77])("compact overflow puts the pager on the first footer line at
     const boardX = lines[3].indexOf("│") + 2;
     expect(lines[6].indexOf("First")).toBe(boardX + 2);
     expect(lines[12].indexOf("Second")).toBe(boardX + 2);
-    expect(lines[11].slice(width - 14)).toBe(" * Selected   ");
+    expect(lines[11].slice(boardX, boardX + 13)).toBe("  * Selected ");
+    expect(lines[11].slice(-8).trim()).toBe("");
     expect(lines[15][width - 2]).toBe("┘");
     expect(lines[16].slice(boardX).trim()).toBe("");
     expect(lines[18]).toMatch(/R Remove {2,}1–2 \/ 3 $/);
@@ -199,13 +200,15 @@ test.each([[60, 20, 34], [80, 24, 6]])("selection and clipping preserve paper, t
       await t.mockMouse.moveTo(right, 9);
       await t.flush();
       const lines = t.captureCharFrame().split("\n");
-      const badge = cardWidth === 6 ? " * " : " * Selected ";
-      expect(lines[5].slice(right - badge.length, right)).toBe(badge);
+      const badge = cardWidth === 6 ? "*" : " * Selected ";
+      const badgeX = boardX + Number(cardWidth > 6);
+      expect(lines[5].slice(badgeX, badgeX + badge.length)).toBe(badge);
+      expect(lines[5].slice(badgeX + badge.length, right).trim()).toBe("");
       const frame = t.captureSpans();
-      for (let x = right - badge.length; x < right; x++) {
+      for (let x = badgeX; x < badgeX + badge.length; x++) {
         expect(cellAt(frame.lines[5], x).bg.toInts()).toEqual(RGBA.fromHex("#211d22").toInts());
       }
-      const star = cellAt(frame.lines[5], right - badge.length + 1);
+      const star = cellAt(frame.lines[5], badgeX + badge.indexOf("*"));
       expect(star.fg.toInts()).toEqual(RGBA.fromHex("#ededed").toInts());
       expect(star.attributes & TextAttributes.BOLD).toBe(TextAttributes.BOLD);
       expect(cellAt(frame.lines[5], right).bg.toInts()).toEqual(RGBA.fromHex("#bce4ce").toInts());
@@ -214,6 +217,44 @@ test.each([[60, 20, 34], [80, 24, 6]])("selection and clipping preserve paper, t
       expect(lines[8].slice(right - 1, right + 1)).toBe(clipped ? "… " : "  ");
       expect(lines[9].slice(boardX, right + 1)).toBe(" ".repeat(cardWidth - 1) + "┘");
     }
+  } finally {
+    await t.dispose();
+  }
+});
+
+test.each([6, 7, 14, 15, 26])("typing stays inside a %i-cell sticky with a separate resize corner", async cardWidth => {
+  const t = await createTestRenderer({ width: 80, height: 24, enableMouseMovement: true });
+  try {
+    const actions: string[] = [];
+    const note = { id: 7, body: "A", color: 2, width: cardWidth, height: 3 };
+    const state: BoardState = { folders: [], noteId: 7, folderId: null, focus: "notes", message: "", notes: [note] };
+    const render = (editing: boolean) => {
+      for (const child of t.renderer.root.getChildren()) child.destroyRecursively();
+      t.renderer.root.add(board(t.renderer, state, key => actions.push(key), editing ? { ...note } : undefined));
+    };
+    render(false);
+    await t.flush();
+    const lines = t.captureCharFrame().split("\n");
+    const left = lines[3].indexOf("Global board");
+    const right = left + cardWidth - 1;
+    await t.mockMouse.click(left + 2, 6);
+    expect(actions).toEqual(["inline"]);
+    render(true);
+    await t.flush();
+    const editor = t.renderer.currentFocusedRenderable as TextareaRenderable;
+    expect([editor.screenX, editor.screenY, editor.width, editor.height]).toEqual([left+2,6,cardWidth-4,1]);
+    await t.mockMouse.moveTo(right, 7);
+    await t.flush();
+    const active = t.captureCharFrame().split("\n");
+    expect(active[7][right]).toBe("┘");
+    expect(active[5].slice(left,right+1)).toContain("X");
+    await t.mockMouse.click(active[5].indexOf("X"), 5);
+    expect(actions.pop()).toBe("blur");
+    expect(active[7].slice(left,right-1)).toContain("✓");
+    expect(active[23]).toContain("Expand");
+    expect(active[23]).toContain("Ctrl+S Save");
+    await t.mockMouse.click(active[7].indexOf("✓"), 7);
+    expect(actions).toEqual(["inline","save"]);
   } finally {
     await t.dispose();
   }
@@ -235,12 +276,80 @@ test("compact note editor shows three lines and its actions at 60x20", async () 
       expect(editor).toBeInstanceOf(TextareaRenderable);
       expect(editor!.height).toBeGreaterThanOrEqual(3);
       const frame = t.captureCharFrame();
-      for (const text of ["First line", "Second line", "Third line", "Cancel Esc", "Save Ctrl+S"]) {
+      for (const text of ["First line", "Second line", "Third line", "• Bullet", "Cancel Esc", "✓ Save Ctrl+S"]) {
         expect(frame).toContain(text);
       }
+      expect(frame).not.toMatch(/[┌┐└┘│─]/);
+      const tint = () => cellAt(t.captureSpans().lines[editor!.y], editor!.x).bg.toInts();
+      expect(tint()).toEqual(RGBA.fromHex("#eedb9b").toInts());
+      const colors = frame.split("\n").findIndex(line => line.includes("Pink"));
+      await t.mockMouse.click(frame.split("\n")[colors].indexOf("Pink"), colors);
+      await t.flush();
+      expect(tint()).toEqual(RGBA.fromHex("#f1becd").toInts());
+      expect(t.captureCharFrame()).toContain("✓ Pink");
+      expect(t.captureCharFrame().indexOf("✓ Save")).toBe(frame.indexOf("✓ Save"));
+      t.mockInput.pressKey("TAB", { shift: true });
+      await t.flush();
+      const lines = t.captureCharFrame().split("\n");
+      const y = lines.findIndex(line => line.includes("✓ Save"));
+      expect(lines[y].indexOf("• Bullet")).toBe(editor!.x);
+      const save = cellAt(t.captureSpans().lines[y], lines[y].indexOf("Save"));
+      expect(save.attributes & TextAttributes.UNDERLINE).toBe(TextAttributes.UNDERLINE);
     } finally {
       await t.dispose();
     }
+  }
+});
+
+test("Bullet toggles the current logical line and keeps the caret with wide text", async () => {
+  const t = await createTestRenderer({ width: 60, height: 20 });
+  try {
+    const line = "Long text ".repeat(8) + "雪";
+    const body = "First\n" + line + "\nThird";
+    t.renderer.root.add(form(t.renderer, { kind: "note", title: "Edit note", body },
+      () => {}, () => {}, async () => null));
+    await t.flush();
+    const editor = t.renderer.currentFocusedRenderable as TextareaRenderable;
+    const lines = t.captureCharFrame().split("\n");
+    const y = lines.findIndex(l => l.includes("• Bullet"));
+    const toggle = async () => {
+      await t.mockMouse.click(lines[y].indexOf("Bullet"), y);
+      await t.flush();
+      expect(t.renderer.currentFocusedRenderable).toBe(editor);
+    };
+    editor.setCursor(1, editor.editBuffer.measureText(line));
+    await toggle();
+    expect(editor.plainText).toBe("First\n• " + line + "\nThird");
+    await t.mockInput.typeText("!");
+    await toggle();
+    expect(editor.plainText).toBe("First\n" + line + "!\nThird");
+    editor.selectAll();
+    await toggle();
+    expect(editor.plainText.replace("• ", "")).toBe("First\n" + line + "!\nThird");
+  } finally {
+    await t.dispose();
+  }
+});
+
+test("Save accepts small movements between text and padding, but not releases outside", async () => {
+  const t = await createTestRenderer({ width: 60, height: 20, enableMouseMovement: true });
+  try {
+    let saves = 0;
+    t.renderer.root.add(form(t.renderer, { kind: "note", title: "Edit note", body: "Draft" },
+      () => { saves++; }, () => {}, async () => null));
+    await t.flush();
+    const lines = t.captureCharFrame().split("\n");
+    const y = lines.findIndex(line => line.includes("Save Ctrl+S"));
+    const x = lines[y].indexOf("Save Ctrl+S");
+    for (const [start, end, count] of [[y, y - 2, 0], [y - 1, y, 1], [y, y + 1, 2]]) {
+      await t.mockMouse.pressDown(x, start);
+      await t.mockMouse.moveTo(x, end);
+      await t.mockMouse.release(x, end);
+      await t.flush();
+      expect(saves).toBe(count);
+    }
+  } finally {
+    await t.dispose();
   }
 });
 

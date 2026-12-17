@@ -7,10 +7,14 @@ Keep favorite folders on the left and sticky notes on the right. Open PowerShell
 Extract the ZIP and open **Shellspace.exe** in a terminal at least 60 columns wide and 20 rows tall. The executable includes the app runtime. You can move it anywhere on this PC. This beta is unsigned.
 
 1. Press **F**. Paste a folder path or choose **Browse**. Add a label if you like. Press **Ctrl+S**.
-2. Press **N** and write a note. Click a color or select it with **Tab** and **Enter**. Press **Ctrl+S** to save.
+2. Press **N** and type on the new sticky. Open **…** to pick a paper color. Press **Ctrl+S** to save.
 3. Select a favorite with the arrows or a click. Press **O** to open a separate PowerShell there. Selection alone never launches a shell.
 
 **Global board** holds notes that belong to no folder. Shellspace starts there on each launch. Select a favorite to see its notes again.
+
+Click a sticky to type in place. Click **X** to save and close the editor. Clicking another note, the board or **✓** also saves. **Esc** discards your changes. Use **Expand** or **Ctrl+E** for more writing space. **Shrink** or **Ctrl+E** returns the same draft to the board. Your selection and undo history follow you between views.
+
+Select text and click **B**, **I**, **U** or **S** on the sticky to apply bold, italic, underline or strikethrough. The formatting marks stay visible so the text and cursor stay aligned. The paper color applies to the whole note.
 
 ## Controls
 
@@ -19,8 +23,12 @@ Extract the ZIP and open **Shellspace.exe** in a terminal at least 60 columns wi
 | Switch panes, move, refresh | Tab, arrow keys, F5 |
 | Launch the selected favorite | Enter in Favorites or O |
 | Add, edit or remove a favorite | F, E, R |
-| Add, edit or delete a note | N, M or Enter in Notes, D |
-| Resize a note | Drag its bottom-right corner. Release to save. |
+| Add a note | N |
+| Edit a note | Click the sticky, press M, or press Enter in Notes |
+| Enlarge or shrink the editor | Expand or Ctrl+E, then Shrink to return |
+| Add or remove a bullet | Put the cursor on a line and click the list button |
+| Delete a note | D |
+| Resize a note | Drag its bottom-right corner. While editing, the size saves with the text. Otherwise, release to save. |
 | Move between form controls | Tab or Shift+Tab |
 | Save or confirm, cancel | Ctrl+S, Esc |
 | Quit from the board | Q |

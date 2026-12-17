@@ -43,7 +43,7 @@ test("add a favorite, write and edit a note, reopen and remove the favorite", ()
     await key("s",true)
     expect(state.notes[0]?.body).toBe("Line one\n雪 and [notes]")
     await key("m")
-    expect(t.captureCharFrame()).toContain("Edit note")
+    expect(t.renderer.currentFocusedRenderable).toBeInstanceOf(TextareaRenderable)
     await key("ESCAPE")
     expect(t.captureCharFrame()).not.toContain("Save Ctrl+S")
     expect(state.notes.length).toBe(1)
@@ -60,6 +60,138 @@ test("add a favorite, write and edit a note, reopen and remove the favorite", ()
     expect(state.notes.length).toBe(1)
   } finally { await t.dispose() }
 }), 15000)
+
+test("one click edits in place, switching saves only the edited card, and Esc cancels", () => isolated(async tmp => {
+  const send = (data:object) => request(data,tmp)
+  const folder = send({op:"folder",path:tmp}).saved
+  const target = send({op:"note",folder,body:"Second",color:1}).notes[0]
+  send({op:"resize",prior:target,width:20,height:5})
+  const original = send({op:"note",folder,body:"First",color:0}).notes
+  const t = await createTestRenderer({width:80,height:24,enableMouseMovement:true})
+  try {
+    const {state,act} = mount(t.renderer,send)
+    const lines = () => t.captureCharFrame().split("\n")
+    const click = async (label:string, offset=0) => {
+      const y = lines().findIndex(line=>line.includes(label))
+      expect(y).toBeGreaterThanOrEqual(0)
+      await t.mockMouse.click(lines()[y].indexOf(label)+offset,y)
+      await t.flush()
+    }
+    act("folder",folder!)
+    await t.flush()
+    const start = lines()[6]
+    const editor = () => t.renderer.currentFocusedRenderable as TextareaRenderable
+    await click("Second",3)
+    expect(state.noteId).toBe(target.id)
+    expect(lines()[6]).toBe(start)
+    expect(editor()).toBeInstanceOf(TextareaRenderable)
+    expect([editor().screenX,editor().screenY,editor().width,editor().height]).toEqual([start.indexOf("Second"),6,16,3])
+    await t.mockInput.typeText("qdn")
+    expect(editor().plainText).toBe("Secqdnond")
+    const originalEditor = editor()
+    await click("…")
+    const swatch = lines()[5].lastIndexOf("✓")
+    expect(lines()[6]).toContain("Secqdnond")
+    await t.mockMouse.click(swatch+2,5)
+    await t.flush()
+    expect(editor()).toBe(originalEditor)
+    await click("Expand")
+    expect(editor().width).toBeGreaterThan(16)
+    expect(t.captureCharFrame()).toContain("✓ Pink")
+    await click("Shrink")
+    expect(editor().width).toBe(16)
+    await t.mockInput.typeText("!")
+    expect(editor().plainText).toBe("Secqdn!ond")
+    expect(send({op:"load"}).notes).toEqual(original)
+    await click("X")
+    expect(t.renderer.currentFocusedRenderable).not.toBeInstanceOf(TextareaRenderable)
+    expect(send({op:"load"}).notes[1].body).toBe("Secqdn!ond")
+    await click("First",1)
+    expect(editor().plainText).toBe("First")
+    await t.mockInput.typeText("test")
+    t.mockInput.pressKey("ESCAPE")
+    await Bun.sleep(100)
+    await t.flush()
+    expect(t.renderer.currentFocusedRenderable).not.toBeInstanceOf(TextareaRenderable)
+    const saved = send({op:"load"}).notes
+    expect(saved).toEqual([original[0], {...original[1],body:"Secqdn!ond",color:2}])
+  } finally { await t.dispose() }
+}), 15000)
+
+test("the sticky toolbar formats selected text and saves the same note", () => isolated(async tmp => {
+  const send = (data:object) => request(data,tmp)
+  const original = send({op:"note",folder:null,body:"Go now",color:0}).notes[0]
+  const t = await createTestRenderer({width:80,height:24,enableMouseMovement:true})
+  try {
+    mount(t.renderer,send)
+    await t.flush()
+    await t.mockMouse.drag(30,6,33,6)
+    await t.flush()
+    const editor = t.renderer.currentFocusedRenderable as TextareaRenderable
+    expect(editor.getSelectedText()).toBe("now")
+    const bar = t.captureCharFrame().split("\n")[10]
+    for (const [key,expected] of [["B","Go **now**"],["I","Go _now_"],["U","Go <u>now</u>"],["S","Go ~~now~~"]]) {
+      if (key !== "B") editor.setSelection(3,6)
+      await t.mockMouse.click(bar.indexOf(key),10)
+      await t.flush()
+      expect(editor.plainText).toBe(expected)
+      expect(t.renderer.currentFocusedRenderable).toBe(editor)
+      await t.mockMouse.click(bar.indexOf(key),10)
+      await t.flush()
+      expect(editor.plainText).toBe(original.body)
+    }
+    await t.mockMouse.click(bar.indexOf("≡"),10)
+    await t.flush()
+    await t.mockMouse.click(bar.indexOf("✓"),10)
+    await t.flush()
+    expect(send({op:"load"}).notes).toEqual([{...original,body:"• Go now"}])
+  } finally { await t.dispose() }
+}), 15000)
+
+test("wrapped clicks preserve the board, draft and cursor through a terminal resize", () => isolated(async tmp => {
+  const send = (data:object) => request(data,tmp)
+  const text = "Morning meeting with the team and the studio"
+  send({op:"note",folder:null,body:text,color:0})
+  const t = await createTestRenderer({width:80,height:24})
+  try {
+    mount(t.renderer,send)
+    await t.flush()
+    const lines = t.captureCharFrame().split("\n")
+    const y = lines.findIndex(line=>line.includes("team"))
+    expect(y).toBeGreaterThan(6)
+    await t.mockMouse.click(lines[y].indexOf("team")+2,y)
+    await t.flush()
+    await t.mockInput.typeText("1")
+    for (const [width,height] of [[59,19],[60,20],[120,35]]) {
+      t.resize(width,height)
+      await t.flush()
+    }
+    await t.mockInput.typeText("2")
+    await t.mockMouse.click(3,2)
+    await t.flush()
+    expect(send({op:"load"}).notes[0].body).toBe(text.replace("team","te12am"))
+  } finally {await t.dispose()}
+}), 15000)
+
+test("clicking a tall sticky preserves the visible bounds after a resize error", async () => {
+  const t = await createTestRenderer({width:80,height:24,enableMouseMovement:true})
+  try {
+    const {act} = mount(t.renderer, data => {
+      if ("op" in data && data.op === "resize") throw Error("Busy")
+      return {folders:[],notes:[{id:1,folder_id:null,body:"Tall",width:25,height:100,color:0}],saved:null}
+    })
+    act("resize",1,25,100)
+    await t.flush()
+    const lines = t.captureCharFrame().split("\n")
+    const bottom = lines.findIndex(line=>line.includes("Busy"))
+    const y = lines.findIndex(line=>line.includes("Tall"))
+    await t.mockMouse.click(lines[y].indexOf("Tall"), y)
+    await t.flush()
+    const editor = t.renderer.currentFocusedRenderable as TextareaRenderable
+    expect(editor.screenY).toBe(y)
+    expect(editor.screenY + editor.height + 1).toBe(bottom)
+  } finally { await t.dispose() }
+})
 
 test("conflicting edit can be kept as a separate Global note, even after Ctrl+C", () => isolated(async tmp => {
   const send = (data:object) => request(data,tmp)
@@ -109,6 +241,7 @@ test("board geometry, paging and keyboard focus survive resize",async()=>{
     for(const [w,h] of [[120,35],[80,24],[60,20],[252,30]]) {
       t.resize(w,h)
       await t.flush()
+      act("cancel")
       act("folder",24)
       await t.flush()
       expect(t.captureCharFrame()).toContain("Folder 23")
@@ -122,13 +255,16 @@ test("board geometry, paging and keyboard focus survive resize",async()=>{
       expect(frame[row].indexOf("+ Note")).toBeGreaterThan(frame[row].indexOf("│"))
       expect(state.focus).toBe("notes")
       // Measure actual paper backgrounds even when the focus marker splits a span.
-      const line = t.captureSpans().lines[row+2]
+      const line = t.captureSpans().lines[row+3]
       const fills = line.spans.map(span =>
         (span.bg.toInts()[0] > 150 ? "#" : " ").repeat(span.width)
       ).join("")
       const edges = [...fills.matchAll(/#+/g)]
       expect(edges.length).toBe(w>=120 ? 3 : w===80 ? 2 : 1)
       expect(new Set(edges.map(m=>m[0].length)).size).toBe(1)
+      for (const edge of edges) {
+        expect(frame[row+2].slice(edge.index,edge.index!+edge[0].length)).not.toContain("Edit")
+      }
       expect(frame[row].indexOf("Global board")).toBe(edges[0].index)
       expect(edges.at(-1)!.index! + edges.at(-1)![0].length).toBe(w-1)
       expect(frame[row+3].indexOf("Memo")).toBe(edges[0].index!+2)
@@ -151,6 +287,12 @@ test("dialogs keep controls on screen at each supported size", async () => {
       await t.flush()
       for(const action of ["f","n"]) {
         act(action)
+        if (action==="n") {
+          await t.flush()
+          expect(t.captureCharFrame()).toContain("✓")
+          expect(t.captureCharFrame()).not.toContain("Shrink")
+          t.mockInput.pressKey("e",{ctrl:true})
+        }
         await t.flush()
         const lines = t.captureCharFrame().split("\n")
         const row = lines.findIndex(l=>l.includes("Save Ctrl+S"))
@@ -235,3 +377,126 @@ test("horizontal resize that triggers paging preserves stored height", async () 
     expect(writes[0]).toMatchObject({width:27,height:17})
   } finally {await t.dispose()}
 })
+
+test("active grip keeps a blank draft open and commits size with text only on save", () => isolated(async tmp => {
+  const send = (data:object) => request(data,tmp)
+  const t = await createTestRenderer({width:80,height:24,enableMouseMovement:true})
+  try {
+    const {act} = mount(t.renderer,send)
+    act("n")
+    await t.flush()
+    const editor = t.renderer.currentFocusedRenderable as TextareaRenderable
+    await t.mockMouse.drag(50,10,56,12)
+    await t.flush()
+    expect(t.renderer.currentFocusedRenderable).toBe(editor)
+    expect([editor.width,editor.height]).toEqual([28,6])
+    expect(send({op:"load"}).notes).toHaveLength(0)
+    await t.mockInput.typeText("stay")
+    act("save")
+    await t.flush()
+    const saved = send({op:"load"}).notes
+    expect(saved[0]).toMatchObject({width:32,height:8,body:"stay"})
+    act("m")
+    await t.flush()
+    await t.mockInput.typeText("x")
+    await t.mockMouse.drag(56,12,50,10)
+    await t.flush()
+    expect(send({op:"load"}).notes).toEqual(saved)
+    act("cancel")
+    expect(send({op:"load"}).notes).toEqual(saved)
+    expect(()=>send({op:"note",prior:saved[0],folder:null,body:"bad",color:2,size:{width:0,height:5}})).toThrow()
+    expect(send({op:"load"}).notes).toEqual(saved)
+  } finally { await t.dispose() }
+}), 15000)
+
+test("selection and undo follow the draft across both views and terminal sizes", () => isolated(async tmp => {
+  const send = (data:object) => request(data,tmp)
+  const t = await createTestRenderer({width:80,height:24,enableMouseMovement:true})
+  try {
+    const {act} = mount(t.renderer,send)
+    act("n")
+    await t.flush()
+    const editor = t.renderer.currentFocusedRenderable as TextareaRenderable
+    await t.mockInput.typeText("Hello")
+    editor.setSelection(0,5)
+    const click = async (title:string) => {
+      const lines = t.captureCharFrame().split("\n")
+      const y = lines.findIndex(l=>l.includes(title))
+      await t.mockMouse.click(lines[y].indexOf(title),y)
+      await t.flush()
+      expect(t.renderer.currentFocusedRenderable).toBe(editor)
+      expect(editor.getSelectedText()).toBe("Hello")
+    }
+    await click("Expand")
+    await click("Shrink")
+    for (const [w,h] of [[59,19],[80,24]]) {t.resize(w,h); await t.flush()}
+    expect(editor.getSelectedText()).toBe("Hello")
+    editor.clearSelection()
+    editor.cursorOffset=5
+    await t.mockInput.typeText("!")
+    const ctrl = async (key:string) => { t.mockInput.pressKey(key,{ctrl:true}); await t.flush() }
+    await ctrl("e")
+    expect(t.captureCharFrame()).toContain("Shrink")
+    await ctrl("z")
+    expect(editor.plainText).toBe("Hello")
+    await ctrl("e")
+    expect(t.captureCharFrame()).toContain("Expand")
+    await ctrl("y")
+    expect(editor.plainText).toBe("Hello!")
+  } finally {await t.dispose()}
+}), 15000)
+
+test("a rejected click-away save rolls back the neighbor resize preview", async () => {
+  const notes = ["One","Two"].map((body,i)=>({id:i+1,body,color:0,folder_id:null,width:26,height:6}))
+  const t = await createTestRenderer({width:80,height:24,enableMouseMovement:true})
+  try {
+    const writes:string[]=[]
+    const {act} = mount(t.renderer,(input:any)=>{
+      if (input.op !== "load") {
+        writes.push(input.op)
+        throw Error("Busy")
+      }
+      return {folders:[],notes,saved:null}
+    })
+    act("m")
+    await t.flush()
+    const editor = t.renderer.currentFocusedRenderable as TextareaRenderable
+    await t.mockInput.typeText("x")
+    const neighbor = () => t.renderer.root.getChildren()[0].getChildren().find(c=>c.x===53 && c.y===5)!
+    expect([neighbor().width,neighbor().height]).toEqual([26,6])
+    await t.mockMouse.drag(77,10,74,12)
+    await t.flush()
+    expect(writes).toEqual(["note"])
+    expect([neighbor().width,neighbor().height]).toEqual([26,6])
+    expect(t.renderer.currentFocusedRenderable).toBe(editor)
+    expect(t.captureCharFrame()).toContain("Busy")
+    editor.undo()
+    expect(editor.plainText).toBe("One")
+  } finally {await t.dispose()}
+})
+
+test("a mouse selection survives expansion, recoloring and shrinking", () => isolated(async tmp => {
+  const send = (data:object) => request(data,tmp)
+  send({op:"note",folder:null,body:"foo_bar_baz",color:0})
+  const t = await createTestRenderer({width:80,height:24,enableMouseMovement:true})
+  try {
+    const {act} = mount(t.renderer,send)
+    act("m")
+    await t.flush()
+    const editor = t.renderer.currentFocusedRenderable as TextareaRenderable
+    await t.mockMouse.drag(31,6,34,6)
+    await t.flush()
+    expect(editor.getSelectedText()).toBe("bar_")
+    for (const title of ["Expand","Mint","Shrink"]) {
+      const lines = t.captureCharFrame().split("\n")
+      const y = lines.findIndex(l=>l.includes(title))
+      await t.mockMouse.click(lines[y].indexOf(title),y)
+      await t.flush()
+      expect([title,editor.getSelectedText()]).toEqual([title,"bar_"])
+    }
+    act("italic")
+    expect(editor.getSelectedText()).toBe("bar_")
+    act("save")
+    expect(send({op:"load"}).notes[0]).toMatchObject({color:1,body:"foo_<i>bar_</i>baz"})
+  } finally {await t.dispose()}
+}),15000)
