@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add browser folders, persistent notes, keyboard navigation, a shortcut guide and optional expanded editing. Removing a browser folder keeps its notes in Global.
+
 - Resize browser notes by dragging the bottom-right corner. The arrow keys also work when the corner has focus. The demo loads matching scripts and styles on repeat visits.
 
 - Add a browser preview with editable sample notes, folder switching and a reset button.

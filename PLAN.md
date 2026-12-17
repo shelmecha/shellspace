@@ -1,6 +1,6 @@
 # Next checks
 
-When updating the browser preview, verify the published page and assets against the local files. Test switching folders, reloading and resetting the sample notes.
+When updating the browser preview, run `node --test scripts/test-demo-storage.mjs` and verify the published page and assets against the local files. Check folder removal, keyboard focus, expanding a draft, reopening saved notes and conflicts between tabs using synthetic notes.
 
 The current milestone is a Windows x64 beta. The focused scope is favorite folders, explicit PowerShell launch and sticky notes. See [current state](STATE.md).
 

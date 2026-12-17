@@ -1,6 +1,6 @@
 # Shellspace · Windows beta
 
-**Browser preview** — Open [the demo](https://shelmecha.github.io/shellspace/) to try the sample folders. Edits use browser session storage. The preview has no access to the Windows database or PowerShell.
+**Browser preview** — Open [the demo](https://shelmecha.github.io/shellspace/) to try folders, keyboard navigation and inline or expanded editing. Notes use local browser storage. The preview has no access to the Windows database or PowerShell.
 
 17 December 2026 · [README](README.md) is the entry point. [PLAN](PLAN.md) tracks the next checks.
 
@@ -23,6 +23,6 @@ For conflict recovery, a second SQLite connection changed the open note. The pac
 
 ## Boundaries
 
-The Windows beta source is public. There is no live deployment. The next checks in [PLAN](PLAN.md) are unassigned. Keep the existing user database and working terminals untouched during testing. New fixtures must use an isolated data root. The static example uses synthetic folders and notes rendered by OpenTUI. The package includes a standalone guide and that example.
+The Windows beta source and GitHub Pages demo are public. See [PLAN](PLAN.md) for package checks. Keep the existing user database and working terminals untouched during testing. New fixtures must use an isolated data root. The static example uses synthetic folders and notes rendered by OpenTUI. The package includes a standalone guide and that example.
 
 The GitHub history starts with the Windows beta. Earlier development history, prototype files and design discussions remain local. Only `main` is intended for the GitHub remote.

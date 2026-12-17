@@ -15,6 +15,10 @@ Pick a project, see what you left there, and open PowerShell in the right direct
 
 [Still image](docs/board.png) · [Watch with playback controls](https://shelvialferez.com/projects/shellspace)
 
+In the [browser demo](https://shelmecha.github.io/shellspace/), choose **+ Folder** to create a board. Use **···** beside its name to rename or remove it. Removing a folder moves its notes to Global. **Expand** and **Shrink** keep your draft in the same editor. Press **?** for shortcuts.
+
+Browser notes stay on this device in this browser profile. Clearing site data or resetting the demo removes them. Use the Windows app for folders on disk and PowerShell.
+
 ## Quick start
 
 Use **Windows x64** with Git and Node.js 26.4 or newer. Open a terminal at least 60 columns wide and 20 rows tall.
