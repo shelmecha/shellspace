@@ -6,6 +6,8 @@ Keep favorite folders on the left and sticky notes on the right. Open PowerShell
 
 Extract the ZIP and open **Shellspace.exe** in a terminal at least 60 columns wide and 20 rows tall. The executable includes the app runtime. You can move it anywhere on this PC. This beta is unsigned.
 
+See BETA-TERMS.md for personal and work use, third-party rights and rebuilding the app. Share the [release page](https://github.com/shelmecha/shellspace/releases/tag/v0.1.0-beta.1) instead of redistributing the ZIP.
+
 1. Press **F**. Paste a folder path or choose **Browse**. Add a label if you like. Press **Ctrl+S**.
 2. Press **N** and type on the new sticky. Open **…** to pick a paper color. Press **Ctrl+S** to save.
 3. Select a favorite with the arrows or a click. Press **O** to open a separate PowerShell there. Selection alone never launches a shell.
