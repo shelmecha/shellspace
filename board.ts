@@ -1,10 +1,14 @@
 import {
   BoxRenderable,
+  TextareaRenderable,
   TextAttributes,
   TextRenderable,
+  type RGBA,
   type MouseEvent,
   type RenderContext,
 } from "@opentui/core";
+import { paper, paperInk, paperShade } from "./paper";
+import { bindNoteFormatting, styledNote } from "./formatting";
 
 export type BoardState = {
   folders: { id: number; name: string; path: string }[];
@@ -13,6 +17,20 @@ export type BoardState = {
   noteId: number | null;
   focus: "folders" | "notes";
   message: string;
+};
+
+export type InlineNote = {
+  id: number;
+  body: string;
+  color: number;
+  cursor?: number;
+  point?: { x: number; y: number };
+  dragStart?: { x: number; y: number };
+  anchor?: number | null;
+  error?: string;
+  editor?: TextareaRenderable;
+  setError?: (message: string) => void;
+  setTint?: (index: number) => void;
 };
 
 const palette = {
@@ -25,12 +43,6 @@ const palette = {
   button: "#202020",
   selected: "#252525",
 };
-const paper = [
-  "#eedb9b",
-  "#bce4ce",
-  "#f1becd",
-  "#d9c7f2",
-];
 
 function divider(width: number): number {
   return Math.min(30, Math.max(23, Math.floor(width / 4)));
@@ -154,12 +166,17 @@ function visibleCards(rows: Row[], capacity: number, selectedId: number | null) 
 export function board(
   ctx: RenderContext,
   state: BoardState,
-  act: (action: string, id?: number, width?: number, height?: number) => void,
+  act: (action: string, id?: number, width?: number, height?: number, dragStart?: InlineNote["dragStart"]) => void,
+  inline?: InlineNote,
 ): BoxRenderable {
   const { width, height } = ctx;
   let resizing = false;
+  let inlineWidth = 0;
   const root = new BoxRenderable(ctx, {
     width, height, backgroundColor: palette.canvas, overflow: "hidden",
+    onMouseDown(event) {
+      if (inline && event.button === 0 && !resizing) act("blur");
+    },
     onMouseScroll(event) {
       if (resizing) return;
       const direction = event.scroll?.direction;
@@ -169,7 +186,7 @@ export function board(
 
   function label(
     parent: BoxRenderable, content: string, x: number, y: number, w: number,
-    fg = palette.text, options: { height?: number; bold?: boolean; wrap?: boolean; bg?: string } = {},
+    fg = palette.text, options: { height?: number; bold?: boolean; wrap?: boolean; bg?: string | RGBA } = {},
   ) {
     if (w < 1) return;
     const text = new TextRenderable(ctx, {
@@ -204,7 +221,7 @@ export function board(
       onMouseDown: enabled ? click(action) : undefined,
     });
     const fg = enabled ? (primary ? palette.text : palette.muted) : "#646464";
-    if (primary) {
+    if (primary || !title.includes(" ")) {
       label(control, title, padding, 0, title.length, fg);
     } else {
       const keyWidth = title.indexOf(" ");
@@ -226,6 +243,11 @@ export function board(
 
   label(root, "Shellspace", 1, 0, width - 2, palette.text, { bold: true });
   if (width < 60 || height < 20) {
+    if (inline?.editor && !inline.editor.isDestroyed) {
+      inline.editor.blur();
+      inline.editor.visible = false;
+      root.add(inline.editor);
+    }
     label(root, "Resize terminal to at least 60 × 20", 1, 2, width - 2, palette.muted);
     return root;
   }
@@ -238,8 +260,18 @@ export function board(
   const navigation = "Tab Switch pane  Arrows Move";
   const actionWidth = "Enter Edit note".length;
   const actionX = width - actionWidth - 1;
-  label(root, navigation, actionX - navigation.length - 2, 0, navigation.length, palette.muted);
-  if (enter) label(root, enter, actionX, 0, actionWidth, palette.muted);
+  if (inline) {
+    const editing = label(root, inline.error || "Editing note", 13, 0, width - 14,
+      inline.error ? palette.feedback : palette.muted)!;
+    inline.setError = message => {
+      inline.error = message;
+      editing.content = message || "Editing note";
+      editing.fg = message ? palette.feedback : palette.muted;
+    };
+  } else {
+    label(root, navigation, actionX - navigation.length - 2, 0, navigation.length, palette.muted);
+    if (enter) label(root, enter, actionX, 0, actionWidth, palette.muted);
+  }
   rule(1, 1, width - 2, 1);
   rule(split, 2, 1, bodyEnd - 2);
   rule(1, footerY - 1, width - 2, 1);
@@ -309,17 +341,30 @@ export function board(
 
     function updateGrid(preview?: Size & { id: number }) {
       const { rows, capacity, overflow } = cardRows(state.notes, geometry, preview);
-      const { cards, first } = visibleCards(rows, capacity, preview?.id ?? state.noteId);
+      let page = visibleCards(rows, capacity, preview?.id ?? state.noteId);
+      if (!preview && inline?.anchor !== undefined) {
+        const anchored = visibleCards(rows, capacity, inline.anchor);
+        if (anchored.cards.some(({ note }) => note.id === inline.id)) page = anchored;
+      }
+      const { cards, first } = page;
       const visible = new Set(cards.map(({ note }) => note.id));
       for (const [id, entry] of mounted) {
         if (visible.has(id)) continue;
+        // A neighbor's resize preview can temporarily page the draft out.
+        if (inline?.id === id) {
+          entry.card.visible = false;
+          continue;
+        }
         entry.card.destroyRecursively();
         mounted.delete(id);
       }
       for (const placement of cards) {
         const id = placement.note.id;
         const entry = mounted.get(id);
-        if (entry) entry.move(placement);
+        if (entry) {
+          entry.card.visible = true;
+          entry.move(placement);
+        }
         else mounted.set(id, mountCard(placement));
       }
       const range = overflow ? `${first + 1}–${first + cards.length} / ${state.notes.length}` : "";
@@ -331,8 +376,10 @@ export function board(
 
     function mountCard(placement: Card) {
       const { note } = placement;
-      const color = paper[note.color] ?? paper[0];
-      const select = click("note", note.id);
+      const draft = inline?.id === note.id ? inline : undefined;
+      let { color } = paper[draft?.color ?? note.color] ?? paper[0];
+      const repaint: (() => void)[] = [];
+      let pressed: InlineNote["dragStart"];
       let drag: (Size & { x: number; y: number }) | undefined;
       const card = new BoxRenderable(ctx, {
         position: "absolute", overflow: "hidden", backgroundColor: color,
@@ -340,12 +387,12 @@ export function board(
         onMouseOut: hover,
         onMouseDown(event) {
           if (event.button !== 0 || resizing) return;
-          if (event.x < card.x + card.width - 2 || event.y !== card.y + card.height - 1) {
-            select(event);
-            return;
-          }
           event.stopPropagation();
           event.preventDefault();
+          if (!atGrip(event)) {
+            pressed = { x: event.x - card.x - 2, y: event.y - card.y - 1 };
+            return;
+          }
           // OpenTUI captures the pressed renderable on the first drag event.
           drag = { x: event.x, y: event.y, width: card.width, height: card.height };
           resizing = true;
@@ -357,7 +404,16 @@ export function board(
           updateGrid({ id: note.id, ...dragSize(drag, event) });
         },
         onMouseUp(event) {
-          if (!drag || event.button !== 0) return;
+          if (event.button !== 0) return;
+          if (pressed) {
+            event.stopPropagation();
+            const start = pressed;
+            pressed = undefined;
+            if (!draft && contains(event) && !atGrip(event))
+              act("inline", note.id, event.x - card.x - 2, event.y - card.y - 1, start);
+            return;
+          }
+          if (!drag) return;
           event.stopPropagation();
           const start = drag;
           const size = dragSize(start, event);
@@ -372,6 +428,8 @@ export function board(
             updateGrid();
             return;
           }
+          // A failed click-away save must leave no speculative layout behind.
+          if (inline && !draft) updateGrid();
           // Keep an untouched stored axis when its display size was clamped.
           act("resize", note.id, size.width === start.width ? note.width ?? size.width : size.width,
             size.height === start.height ? note.height ?? size.height : size.height);
@@ -385,19 +443,166 @@ export function board(
         };
       }
 
-      const marker = note.id === state.noteId && !folderFocus
-        ? label(card, " * ", 0, 0, 3, palette.text, { bold: true, bg: "#211d22" }) : undefined;
-      const body = label(card, note.body, 2, 1, 1, "#211d22", { wrap: true })!;
+      const marker = !draft && note.id === state.noteId && !folderFocus
+        ? label(card, "*", 0, 0, 1, palette.text, { bold: true, bg: paperInk }) : undefined;
+      function cardButton(parent: BoxRenderable, title: string, activate: () => void,
+        options: {attributes?: number; fill?: string; tint?: number; top?: number} = {}) {
+        let held = false;
+        let selection: {start: number; end: number} | null | undefined;
+        const inside = (event: MouseEvent) =>
+          event.y === control.y && event.x >= control.x && event.x < control.x + control.width;
+        const control = new BoxRenderable(ctx, {
+          position: "absolute", top: options.top ?? 0, width: Bun.stringWidth(title), height: 1,
+          backgroundColor: options.fill ?? paperShade(color),
+          onMouseOver() { control.backgroundColor = paperShade(options.fill ?? color, true); },
+          onMouseOut(event) {
+            if (inside(event)) return;
+            held = false;
+            control.backgroundColor = options.fill ?? paperShade(color);
+          },
+          onMouseDown(event) {
+            if (event.button !== 0 || resizing) return;
+            event.stopPropagation();
+            event.preventDefault();
+            held = true;
+            selection = draft?.editor?.getSelection();
+          },
+          onMouseUp(event) {
+            if (event.button !== 0 || !held) return;
+            held = false;
+            if (!inside(event)) return;
+            event.stopPropagation();
+            event.preventDefault();
+            if (selection && draft?.editor && !draft.editor.getSelection()) {
+              draft.editor.setSelection(selection.start, selection.end);
+            }
+            activate();
+          },
+        });
+        const caption = label(control, title, 0, 0, Bun.stringWidth(title), paperInk)!;
+        caption.attributes = options.attributes ?? TextAttributes.BOLD;
+        repaint.push(() => {
+          if (options.fill) caption.content = options.tint === draft?.color ? "✓" : "·";
+          else control.backgroundColor = paperShade(color);
+        });
+        parent.add(control);
+        return (left: number, top: number, width: number, visible = true) => {
+          control.left = left;
+          control.top = top;
+          control.width = width;
+          control.visible = visible;
+          caption.left = Math.floor((width - Bun.stringWidth(title)) / 2);
+        };
+      }
+      const source = draft && label(card, "", 1, 0, 1, paperInk, {bold: true, bg: paperShade(color)});
+      const colorMenu = draft && new BoxRenderable(ctx, {
+        position: "absolute", left: 1, top: 0, height: 1, zIndex: 2, visible: false,
+        onMouseDown(event) { event.stopPropagation(); event.preventDefault(); },
+        onMouseUp(event) { event.stopPropagation(); },
+      });
+      if (colorMenu) card.add(colorMenu);
+      const swatches = colorMenu && paper.map(({color: fill}, index) =>
+        cardButton(colorMenu, index === draft?.color ? "✓" : "·", () => act("tint", index), {fill, tint:index}));
+      let showSource = false;
+      function menu(open: boolean) {
+        if (colorMenu) colorMenu.visible = open;
+        if (source) source.visible = showSource && !open;
+      }
+      const overflowButton = draft && cardButton(card, "…", () => {
+        menu(!colorMenu?.visible);
+      });
+      const closeNote = draft && cardButton(card, "X", () => act("blur"));
+      const done = draft && cardButton(card, "✓", () => act("save"));
+      const tools = draft && [
+        ["B", "bold", TextAttributes.BOLD],
+        ["I", "italic", TextAttributes.ITALIC],
+        ["U", "underline", TextAttributes.UNDERLINE],
+        ["S", "strike", TextAttributes.STRIKETHROUGH],
+        ["≡", "bullet", TextAttributes.BOLD],
+      ] as const;
+      const toolbar = tools && tools.map(([title, action, attributes]) =>
+        cardButton(card, title, () => act(action), {attributes}));
+      let body: TextRenderable | TextareaRenderable;
+      if (draft) {
+        const retained = draft.editor && !draft.editor.isDestroyed ? draft.editor : undefined;
+        const editor = retained ?? new TextareaRenderable(ctx, {
+          position: "absolute", left: 2, top: 1, width: 1, height: 1,
+          initialValue: draft.body, wrapMode: "word", scrollMargin: 0,
+          placeholder: placement.width >= 30 ? "Type anything to remember" : "Write a note…",
+          placeholderColor: "#534853",
+          backgroundColor: color, focusedBackgroundColor: color,
+          textColor: paperInk, focusedTextColor: paperInk, cursorColor: paperInk,
+          selectionBg: paperInk, selectionFg: palette.text,
+        });
+        if (!retained) bindNoteFormatting(ctx, editor);
+        editor.visible = true;
+        editor.left = 2;
+        editor.top = 1;
+        editor.onKeyDown = undefined;
+        editor.onMouseDown = event => {
+          if (event.button === 0) editor.focus();
+          menu(false);
+          event.stopPropagation();
+        };
+        editor.onMouseUp = event => event.stopPropagation();
+        editor.onMouseScroll = event => event.stopPropagation();
+        body = draft.editor = editor;
+        draft.setTint = index => {
+          color = paper[index].color;
+          card.backgroundColor = editor.backgroundColor = editor.focusedBackgroundColor = color;
+          if (source) source.bg = paperShade(color);
+          repaint.forEach(update => update());
+          menu(false);
+          editor.focus();
+        };
+        card.add(editor);
+        editor.onLifecyclePass = () => {
+          if (!root.parent) return;
+          editor.onLifecyclePass = undefined;
+          editor.focus();
+          const point = draft.point;
+          if (point) {
+            editor.cursorOffset = 0;
+            editor.editorView.setViewport(0, 0, editor.width, editor.height);
+            const x = Math.max(0, Math.min(editor.width, point.x));
+            const y = Math.max(0, Math.min(editor.height - 1, point.y));
+            const start = draft.dragStart;
+            const ax = Math.max(0, Math.min(editor.width, start?.x ?? x));
+            const ay = Math.max(0, Math.min(editor.height - 1, start?.y ?? y));
+            editor.editorView.setLocalSelection(ax, ay, x, y, editor.selectionBg, editor.selectionFg, true);
+            if (ax === x && ay === y) editor.editorView.resetLocalSelection();
+            draft.dragStart = undefined;
+            draft.point = undefined;
+          } else if (!retained && draft.cursor !== undefined) {
+            editor.cursorOffset = draft.cursor;
+          }
+        };
+      } else {
+        body = label(card, "", 2, 1, 1, paperInk, { wrap: true })!;
+        body.content = styledNote(note.body);
+      }
       const continuation = label(card, "", 2, 0, 1, "#5c5045")!;
-      body.onLifecyclePass = () => {
-        const cue = body.virtualLineCount > body.height ? "…" : "";
-        if (continuation.plainText !== cue) continuation.content = cue;
-      };
-      const grip = label(card, "", 0, 0, 1, "#211d22")!;
+      if (body instanceof TextRenderable) {
+        const textBody = body;
+        textBody.onLifecyclePass = () => {
+          const cue = textBody.virtualLineCount > textBody.height ? "…" : "";
+          if (continuation.plainText !== cue) continuation.content = cue;
+        };
+      }
+      const grip = label(card, "", 0, 0, 1, paperInk)!;
+
+      function contains(event: MouseEvent) {
+        return event.x >= card.x && event.x < card.x + card.width
+          && event.y >= card.y && event.y < card.y + card.height;
+      }
+
+      function atGrip(event: MouseEvent) {
+        return event.x >= card.x + card.width - 2 && event.y === card.y + card.height - 1;
+      }
 
       function hover(event: MouseEvent) {
-        const inside = event.x >= card.x && event.x < card.x + card.width
-          && event.y >= card.y && event.y < card.y + card.height;
+        const inside = contains(event);
+        if (!inside) pressed = undefined;
         grip.content = drag || (inside && !resizing) ? "┘" : "";
       }
 
@@ -406,9 +611,33 @@ export function board(
         card.top = gridY + top;
         card.width = width;
         card.height = height;
+        if (done && closeNote && overflowButton && source && colorMenu && swatches && toolbar) {
+          inlineWidth = width;
+          // The header and toolbar use the existing margins around the text.
+          const controls = width >= 18 ? 3 : 2;
+          const inset = width >= 18 ? 2 : 1;
+          const sourceWidth = width - controls * 2 - inset - 2;
+          showSource = sourceWidth >= 3;
+          menu(width >= 10 && colorMenu.visible);
+          const sourceText = ` ${folder?.name.replace(/\s+/g, " ") ?? "Global"} `;
+          source.content = sourceText;
+          source.width = Math.max(1, Math.min(Bun.stringWidth(sourceText), sourceWidth));
+          closeNote(width - controls - inset, 0, controls);
+          overflowButton(width - controls * 2 - inset, 0, controls, width >= 10);
+          const stride = width >= 22 ? 3 : width >= 16 ? 2 : 1;
+          const saveWidth = width >= 14 ? 3 : 1;
+          done(width - 2 - saveWidth, height - 1, saveWidth);
+          toolbar.forEach((place, index) => {
+            const left = 1 + index * stride;
+            place(left, height - 1, stride, left + stride <= width - 2 - saveWidth);
+          });
+          const swatchWidth = Math.max(1, Math.min(4, Math.floor((sourceWidth + 1) / swatches.length)));
+          colorMenu.width = swatchWidth * swatches.length;
+          swatches.forEach((place, index) => place(index * swatchWidth, 0, swatchWidth));
+        }
         if (marker) {
-          const badge = width >= selectedBadge.length + 2 ? selectedBadge : " * ";
-          marker.left = width - badge.length - 1;
+          const badge = width >= selectedBadge.length + 2 ? selectedBadge : "*";
+          marker.left = Number(width > minCardWidth);
           marker.width = badge.length;
           if (marker.plainText !== badge) marker.content = badge;
         }
@@ -426,6 +655,18 @@ export function board(
     }
 
     updateGrid();
+  }
+
+  if (inline) {
+    const editorActions = [
+      ...(inlineWidth < 9 ? [["B","bold"], ["I","italic"], ["U","underline"], ["S","strike"], ["≡","bullet"]] : []),
+      ...(inlineWidth < 10 ? [["Color", "color"]] : []),
+      ["Ctrl+E Expand", "expand"], ["Esc Cancel", "cancel"], ["Ctrl+S Save", "save"],
+    ];
+    let left = 1;
+    for (const [title, action] of editorActions)
+      left += button(title, left, height - 1, action) + (inlineWidth < 9 ? 1 : 2);
+    return root;
   }
 
   let x = 1;

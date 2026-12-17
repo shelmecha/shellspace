@@ -10,9 +10,9 @@ Pick a project, see what you left there, and open PowerShell in the right direct
   <a href="CHANGELOG.md">Changelog</a>
 </p>
 
-![Shellspace switches to Studio, saves a mint note, resizes it by dragging, then reopens the project with the note intact.](docs/tour.gif)
+![Click a Studio sticky, add a time, choose mint, then save with X and return to the folder.](docs/tour.gif)
 
-<p align="center"><sub>14-second tour with sample data &nbsp;·&nbsp; <a href="docs/board.png">Static board example</a> &nbsp;·&nbsp; Windows x64 beta</sub></p>
+[Still image](docs/board.png) · [Watch with playback controls](https://shelvialferez.com/projects/shellspace)
 
 ## Quick start
 
@@ -35,6 +35,8 @@ Already have a packaged build? Extract the ZIP and run **Shellspace.exe**. The s
 
 The **Global board** is your starting point. Use it for reminders that belong everywhere. Selecting a folder switches boards without launching anything.
 
+Click a sticky and type right where you clicked. Format text on the bottom row or pick a paper color from **…**. Click **X** to save and close the editor. Clicking away or choosing **✓** also saves. **Esc** discards the draft. **Ctrl+E** toggles between the sticky and a larger editor. You can also click **Expand** or **Shrink**.
+
 ## Keyboard and mouse
 
 | Action | Shortcut |
@@ -42,7 +44,8 @@ The **Global board** is your starting point. Use it for reminders that belong ev
 | Switch panes and move | <kbd>Tab</kbd> then arrow keys, or click |
 | Open a folder in PowerShell | <kbd>Enter</kbd> in Favorites or <kbd>O</kbd> |
 | Add, edit or remove a favorite | <kbd>F</kbd> · <kbd>E</kbd> · <kbd>R</kbd> |
-| Add, edit or delete a note | <kbd>N</kbd> · <kbd>M</kbd> · <kbd>D</kbd> |
+| Add, edit or delete a note | <kbd>N</kbd> · <kbd>M</kbd> or <kbd>Enter</kbd> in Notes · <kbd>D</kbd> |
+| Enlarge a note while editing | Click Expand or press <kbd>Ctrl</kbd> + <kbd>E</kbd> |
 | Save or confirm · cancel | <kbd>Ctrl</kbd> + <kbd>S</kbd> · <kbd>Esc</kbd> |
 | Refresh · quit the board | <kbd>F5</kbd> · <kbd>Q</kbd> |
 
