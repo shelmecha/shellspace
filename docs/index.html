@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="description" content="Try Shellspace in your browser. Edit sticky notes in place and switch between sample project folders.">
+  <title>Try Shellspace in your browser</title>
+  <link rel="stylesheet" href="./demo.css">
+  <script defer src="./demo.js"></script>
+</head>
+<body>
+  <div class="shell">
+    <header>
+      <h1>Shellspace</h1>
+      <span>Browser demo</span>
+      <a href="https://github.com/shelmecha/shellspace#quick-start">Get the Windows app ↗</a>
+    </header>
+    <main>
+      <div class="workspace">
+        <aside>
+          <h2>Favorites</h2>
+          <nav id="folders" aria-label="Sample folders"></nav>
+        </aside>
+        <section aria-labelledby="title">
+          <div class="heading">
+            <h2 id="title">Studio</h2>
+            <button id="add" title="New note (N)">+ Note</button>
+          </div>
+          <noscript>This demo requires JavaScript. <a href="./tour.gif">Watch the walkthrough</a>.</noscript>
+          <p id="hint">Click to edit. Click away to save.</p>
+          <div id="notes"></div>
+        </section>
+      </div>
+    </main>
+    <footer>
+      <span id="status" role="status">Sample folders · Edits stay in this tab.</span>
+      <button id="reset">Reset demo</button>
+    </footer>
+    <p class="about">This preview uses sample folders. Opening PowerShell and working with your own folders require the Windows app.</p>
+    <div class="links"><a href="https://github.com/shelmecha/shellspace">GitHub</a>
+      <a href="https://shelvialferez.com/projects/shellspace/">About Shellspace</a>
+    </div>
+  </div>
+  <template id="sticky">
+    <article>
+      <div class="bar">
+        <span class="source"></span>
+        <button class="more" title="Note colors and actions" aria-label="Note colors and actions" aria-expanded="false">···</button>
+        <button class="close" aria-label="Save and close editor" title="Save and close">X</button>
+      </div>
+      <textarea spellcheck="false" placeholder="Write a note…" maxlength="20000"></textarea>
+      <div class="tools">
+        <button data-mark="**" title="Bold" aria-label="Bold"><b>B</b></button>
+        <button data-mark="_" title="Italic" aria-label="Italic"><i>I</i></button>
+        <button data-mark="&lt;u&gt;" title="Underline" aria-label="Underline"><u>U</u></button>
+        <button data-mark="~~" title="Strikethrough" aria-label="Strikethrough"><s>S</s></button>
+        <button class="bullet" aria-label="Toggle bullet" title="Toggle bullet">≡</button>
+        <button class="done" aria-label="Save note" title="Save note">✓</button>
+      </div>
+      <div class="menu" hidden>
+        <div class="colors"></div>
+        <button class="cancel" title="Discard edit">Cancel</button>
+        <button class="delete" aria-label="Delete note">Delete</button>
+      </div>
+    </article>
+  </template>
+  <dialog aria-labelledby="question">
+    <form method="dialog">
+      <h2 id="question"></h2>
+      <p id="detail"></p>
+      <div><button value="cancel" autofocus>Cancel</button><button id="confirm" value="yes">Reset</button></div>
+    </form>
+  </dialog>
+</body>
+</html>

@@ -1,5 +1,7 @@
 # Next checks
 
+For the browser preview, check the published GitHub Pages URL before adding “Try it in your browser” to the README and project page. Test switching folders, reloading and resetting the sample notes.
+
 The current milestone is a Windows x64 beta. The focused scope is favorite folders, explicit PowerShell launch and sticky notes. See [current state](STATE.md).
 
 When the controls change, check the [static example](docs/board.png) and [offline guide](docs/guide.md) against the packaged app. Use sample data for every capture. Check that the color picker leaves the first line readable and that typing can still be undone after a color change.
