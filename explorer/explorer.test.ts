@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import { Database } from "bun:sqlite"
-import { CFunction, dlopen, ptr, read, toArrayBuffer, type Pointer } from "bun:ffi"
+import { CFunction, JSCallback, dlopen, ptr, read, toArrayBuffer, type Pointer } from "bun:ffi"
 import { execFileSync, spawnSync } from "node:child_process"
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -61,6 +61,9 @@ function guid(value: string): Buffer {
 const wide = (value: string) => Buffer.from(value + "\0", "utf16le")
 const method = (object: Pointer, index: number) => read.ptr(read.ptr(object), index * 8) as Pointer
 const outputPointer = (buffer: Buffer) => read.ptr(ptr(buffer)) as Pointer
+const writePointer = (dest: Pointer, value: Pointer | bigint | 0) => {
+  new BigUint64Array(toArrayBuffer(dest, 0, 8))[0] = BigInt(value || 0)
+}
 const release = (object: Pointer) => {
   const fn = CFunction({ ptr: method(object, 2), args: ["ptr"], returns: "u32" })
   try { fn(object) } finally { fn.close() }
@@ -69,9 +72,24 @@ function assertHr(hr: number, operation: string) {
   if (hr < 0) throw new Error(operation + " HRESULT 0x" + (hr >>> 0).toString(16))
 }
 
+function makeComObject(slots: Record<number, JSCallback>, size = 16) {
+  const vtable = new BigUint64Array(size)
+  for (const [slot, cb] of Object.entries(slots)) vtable[Number(slot)] = BigInt(cb.ptr!)
+  const instance = Buffer.alloc(8)
+  instance.writeBigUInt64LE(BigInt(ptr(vtable)), 0)
+  return { pointer: ptr(instance), vtable, instance }
+}
+
+const addRef = (object: Pointer) => {
+  const fn = CFunction({ ptr: method(object, 1), args: ["ptr"], returns: "u32" })
+  try { return fn(object) } finally { fn.close() }
+}
+
 function exerciseNative(dir: string) {
   const folder = join(dir, "Folder 雪 & [test]")
   const file = join(folder, "File 雪 & 'test'.txt")
+  const bgDirect = join(dir, "Background direct 雪")
+  const bgPersist = join(dir, "Background persist & [pidl]")
   const profile = process.env.SHELLSPACE_DATA_ROOT!
   const copiedDll = join(dir, "ShellspaceExplorer.dll")
 
@@ -85,6 +103,7 @@ function exerciseNative(dir: string) {
     CoTaskMemFree: { args: ["ptr"], returns: "void" },
   })
   const shell = dlopen("shell32.dll", {
+    ILCreateFromPathW: { args: ["ptr"], returns: "ptr" },
     SHCreateItemFromParsingName: { args: ["ptr", "ptr", "ptr", "ptr"], returns: "i32" },
     SHCreateShellItemArrayFromShellItem: { args: ["ptr", "ptr", "ptr"], returns: "i32" },
   })
@@ -110,6 +129,7 @@ function exerciseNative(dir: string) {
     expect(dll.symbols.DllCanUnloadNow()).toBe(1)
 
     const getTitle = CFunction({ ptr: method(command, 3), args: ["ptr", "ptr", "ptr"], returns: "i32" })
+    const getIcon = CFunction({ ptr: method(command, 4), args: ["ptr", "ptr", "ptr"], returns: "i32" })
     const getState = CFunction({ ptr: method(command, 7), args: ["ptr", "ptr", "i32", "ptr"], returns: "i32" })
     const invoke = CFunction({ ptr: method(command, 8), args: ["ptr", "ptr", "ptr"], returns: "i32" })
     try {
@@ -118,6 +138,12 @@ function exerciseNative(dir: string) {
       const title = outputPointer(out)
       try { expect(Buffer.from(toArrayBuffer(title, 0, expected.length))).toEqual(expected) }
       finally { ole.symbols.CoTaskMemFree(title) }
+
+      const expectedIcon = wide(join(dir, "shellspace.ico") + ",0")
+      assertHr(getIcon(command, null, ptr(out)), "GetIcon")
+      const iconPath = outputPointer(out)
+      try { expect(Buffer.from(toArrayBuffer(iconPath, 0, expectedIcon.length))).toEqual(expectedIcon) }
+      finally { ole.symbols.CoTaskMemFree(iconPath) }
 
       const state = Buffer.alloc(4, 0xff)
       assertHr(getState(command, null, 0, ptr(state)), "GetState")
@@ -134,9 +160,144 @@ function exerciseNative(dir: string) {
           finally { release(selection) }
         } finally { release(item) }
       }
+
+      // Exercise IObjectWithSite + Directory\Background across both IFolderView::GetFolder(IShellItem)
+      // and the IPersistFolder2::GetCurFolder PIDL fallback.
+      const iidUnknown = guid("00000000-0000-0000-C000-000000000046")
+      const iidObjectWithSite = guid("FC4801A3-2BA9-11CF-A229-00AA003D7352")
+      const iidServiceProvider = guid("6D5140C1-7436-11CE-8034-00AA006009FA")
+      const iidShellBrowser = guid("000214E2-0000-0000-C000-000000000046")
+      const iidShellView = guid("000214E3-0000-0000-C000-000000000046")
+      const iidFolderView = guid("CDE725B0-CCC9-4519-917E-325D72FAB4CE")
+      const iidPersistFolder2 = guid("1AC3D9F0-175C-11D1-95BE-00609797EA4F")
+      const iidShellItem = guid("43826D1E-E718-42EE-BC55-A1E261C37BFE")
+      const sidTopLevelBrowser = guid("4C96BE40-915C-11CF-99D3-00AA004AE837")
+      const E_NOINTERFACE = -2147467262
+
+      const qiCommand = CFunction({ ptr: method(command, 0), args: ["ptr", "ptr", "ptr"], returns: "i32" })
+      assertHr(qiCommand(command, ptr(iidObjectWithSite), ptr(out)), "QI(IObjectWithSite)")
+      qiCommand.close()
+      const withSite = outputPointer(out)
+      const setSite = CFunction({ ptr: method(withSite, 3), args: ["ptr", "ptr"], returns: "i32" })
+      const getSite = CFunction({ ptr: method(withSite, 4), args: ["ptr", "ptr", "ptr"], returns: "i32" })
+
+      assertHr(shell.symbols.SHCreateItemFromParsingName(ptr(wide(bgDirect)), null, ptr(iidShellItem), ptr(out)),
+        "SHCreateItemFromParsingName(bgDirect)")
+      const bgDirectItem = outputPointer(out)
+      let usePersistFallback = false
+      const callbacks: JSCallback[] = []
+      const keepAlive: unknown[] = []
+      const cb = (fn: (...args: any[]) => any, args: any[], returns: any = "i32") => {
+        const handle = new JSCallback(fn, { args, returns })
+        callbacks.push(handle)
+        return handle
+      }
+      const refCount = cb(() => 1, ["ptr"], "u32")
+      const sameGuid = (iidPtr: Pointer, target: Buffer) => Buffer.from(toArrayBuffer(iidPtr, 0, 16)).equals(target)
+
+      const persistObj = makeComObject({
+        0: cb((self: Pointer, iid: Pointer, res: Pointer) => {
+          if (sameGuid(iid, iidUnknown) || sameGuid(iid, iidPersistFolder2)) {
+            writePointer(res, self)
+            return 0
+          }
+          writePointer(res, 0)
+          return E_NOINTERFACE
+        }, ["ptr", "ptr", "ptr"]),
+        1: refCount,
+        2: refCount,
+        5: cb((_self: Pointer, pidlOut: Pointer) => {
+          const pidl = shell.symbols.ILCreateFromPathW(ptr(wide(bgPersist)))
+          writePointer(pidlOut, pidl ?? 0)
+          return pidl ? 0 : -2147467259
+        }, ["ptr", "ptr"]),
+      }, 8)
+
+      const folderViewObj = makeComObject({
+        0: cb((self: Pointer, iid: Pointer, res: Pointer) => {
+          if (sameGuid(iid, iidUnknown) || sameGuid(iid, iidFolderView) || sameGuid(iid, iidShellView)) {
+            writePointer(res, self)
+            return 0
+          }
+          writePointer(res, 0)
+          return E_NOINTERFACE
+        }, ["ptr", "ptr", "ptr"]),
+        1: refCount,
+        2: refCount,
+        5: cb((_self: Pointer, iid: Pointer, res: Pointer) => {
+          if (!usePersistFallback && sameGuid(iid, iidShellItem)) {
+            addRef(bgDirectItem)
+            writePointer(res, bgDirectItem)
+            return 0
+          }
+          if (usePersistFallback && sameGuid(iid, iidPersistFolder2)) {
+            writePointer(res, persistObj.pointer)
+            return 0
+          }
+          writePointer(res, 0)
+          return E_NOINTERFACE
+        }, ["ptr", "ptr", "ptr"]),
+      }, 16)
+
+      const browserObj = makeComObject({
+        0: cb((self: Pointer, iid: Pointer, res: Pointer) => {
+          if (sameGuid(iid, iidUnknown) || sameGuid(iid, iidShellBrowser)) {
+            writePointer(res, self)
+            return 0
+          }
+          writePointer(res, 0)
+          return E_NOINTERFACE
+        }, ["ptr", "ptr", "ptr"]),
+        1: refCount,
+        2: refCount,
+        15: cb((_self: Pointer, viewOut: Pointer) => {
+          writePointer(viewOut, folderViewObj.pointer)
+          return 0
+        }, ["ptr", "ptr"]),
+      }, 18)
+
+      const siteObj = makeComObject({
+        0: cb((self: Pointer, iid: Pointer, res: Pointer) => {
+          if (sameGuid(iid, iidUnknown) || sameGuid(iid, iidServiceProvider)) {
+            writePointer(res, self)
+            return 0
+          }
+          writePointer(res, 0)
+          return E_NOINTERFACE
+        }, ["ptr", "ptr", "ptr"]),
+        1: refCount,
+        2: refCount,
+        3: cb((_self: Pointer, sid: Pointer, iid: Pointer, res: Pointer) => {
+          if (sameGuid(sid, sidTopLevelBrowser) && sameGuid(iid, iidShellBrowser)) {
+            writePointer(res, browserObj.pointer)
+            return 0
+          }
+          writePointer(res, 0)
+          return E_NOINTERFACE
+        }, ["ptr", "ptr", "ptr", "ptr"]),
+      }, 8)
+      keepAlive.push(persistObj, folderViewObj, browserObj, siteObj)
+
+      try {
+        assertHr(setSite(withSite, siteObj.pointer), "SetSite")
+        assertHr(getSite(withSite, ptr(iidServiceProvider), ptr(out)), "GetSite")
+        expect(outputPointer(out)).toBe(siteObj.pointer)
+
+        assertHr(invoke(command, null, null), "Invoke(Directory\\Background direct)")
+        usePersistFallback = true
+        assertHr(invoke(command, null, null), "Invoke(Directory\\Background IPersistFolder2)")
+      } finally {
+        setSite(withSite, null)
+        getSite.close()
+        setSite.close()
+        release(withSite)
+        release(bgDirectItem)
+        for (const handle of callbacks) handle.close()
+      }
     } finally {
       invoke.close()
       getState.close()
+      getIcon.close()
       getTitle.close()
     }
     release(command)
@@ -155,8 +316,12 @@ function exerciseNative(dir: string) {
     expect(classic.status).toBe(0)
     const db = new Database(join(profile, "Shellspace", "shellspace.sqlite3"), { readonly: true })
     try {
-      expect(db.query("SELECT path FROM pinned_files ORDER BY id").all()).toEqual([{ path: folder }, { path: file }, { path: classicFolder }])
-      expect(db.query("SELECT path FROM folders ORDER BY id").all()).toEqual([{ path: folder }, { path: classicFolder }])
+      expect(db.query("SELECT path FROM pinned_files ORDER BY id").all()).toEqual([
+        { path: folder }, { path: file }, { path: bgDirect }, { path: bgPersist }, { path: classicFolder },
+      ])
+      expect(db.query("SELECT path FROM folders ORDER BY id").all()).toEqual([
+        { path: folder }, { path: bgDirect }, { path: bgPersist }, { path: classicFolder },
+      ])
     } finally { db.close() }
   } finally {
     if (command) release(command)
@@ -176,6 +341,8 @@ else test.skipIf(process.platform !== "win32" || !existsSync(DLL) || !existsSync
     try {
       const folder = join(dir, "Folder 雪 & [test]")
       mkdirSync(folder)
+      mkdirSync(join(dir, "Background direct 雪"))
+      mkdirSync(join(dir, "Background persist & [pidl]"))
       writeFileSync(join(folder, "File 雪 & 'test'.txt"), "test")
       copyFileSync(DLL, join(dir, "ShellspaceExplorer.dll"))
       copyFileSync(EXE, join(dir, "Shellspace.exe"))

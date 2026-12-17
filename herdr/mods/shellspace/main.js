@@ -196,8 +196,14 @@ export default class Shellspace extends View {
   }
 
   copy(row, cx) {
+    try {
+      cx.write_to_clipboard(row.path);
+    } catch (e) {
+      this.actionError = e instanceof Error ? e.message : String(e);
+      cx.notify();
+      return;
+    }
     this.actionError = "";
-    cx.write_to_clipboard(row.path);
     this.copiedId = row.id;
     const sequence = ++this.copySequence;
     cx.notify();
