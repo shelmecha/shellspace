@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Resize browser notes by dragging the bottom-right corner. The arrow keys also work when the corner has focus.
+- Resize browser notes by dragging the bottom-right corner. The arrow keys also work when the corner has focus. The demo loads matching scripts and styles on repeat visits.
 
 - Add a browser preview with editable sample notes, folder switching and a reset button.
 
