@@ -4,6 +4,7 @@
 Pick a project, see what you left there, and open PowerShell in the right directory.</p>
 
 <p align="center">
+  <a href="https://shelmecha.github.io/shellspace/"><strong>Try it in your browser</strong></a> &nbsp;·&nbsp;
   <a href="#quick-start">Quick start</a> &nbsp;·&nbsp;
   <a href="#keyboard-and-mouse">Controls</a> &nbsp;·&nbsp;
   <a href="docs/guide.md">Backup &amp; recovery</a> &nbsp;·&nbsp;
