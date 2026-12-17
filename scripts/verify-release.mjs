@@ -72,6 +72,15 @@ try {
     const row = saved.prepare("SELECT name,body,color,width,height FROM folders JOIN notes ON folders.id=folder_id JOIN note_sizes ON note_id=notes.id").get()
     assert.deepEqual({...row},{ name:"Studio",body:"Design 雪",color:2,width:28,height:7 })
   } finally { saved.close() }
+  const pinnedSample = join(tmp, "README.md")
+  const pinnedAdd = JSON.parse(run(second, ["--pins-add", pinnedSample]))
+  assert.equal(pinnedAdd.ok, true)
+  assert.equal(pinnedAdd.pins.length, 1)
+  assert.equal(pinnedAdd.pins[0].path, pinnedSample)
+  const pinnedList = JSON.parse(run(second, ["--pins-list"]))
+  assert.equal(pinnedList.pins.length, 1)
+  const pinnedRem = JSON.parse(run(second, ["--pins-remove", String(pinnedAdd.saved)]))
+  assert.equal(pinnedRem.pins.length, 0)
   console.log("ZIP integrity, isolated startup, backup, restore and overwrite guards passed.")
 } finally {
   rmSync(tmp, {recursive:true,force:true,maxRetries:3})

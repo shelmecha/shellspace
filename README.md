@@ -59,6 +59,12 @@ Click a sticky and type right where you clicked. Format text on the bottom row o
 | Save or confirm · cancel | <kbd>Ctrl</kbd> + <kbd>S</kbd> · <kbd>Esc</kbd> |
 | Refresh · quit the board | <kbd>F5</kbd> · <kbd>Q</kbd> |
 
+## Pinned files in Herdr Desktop
+
+Run `./herdr/install.ps1` from this checkout to add the Shellspace sticky-note button to Herdr Desktop's editor toolbar. The pane keeps one list across spaces. Use **+ Pin** to select files, then copy their paths, reveal them selected in File Explorer, or unpin them. Missing files stay listed until you unpin them.
+
+The installer uses `dist/Shellspace.exe` when built. Otherwise the pane uses Node.js 22.5+ with its built-in SQLite module. See the [offline guide](docs/guide.md#pinned-files) for the headless commands.
+
 ## Your notes stay local
 
 Shellspace uses SQLite. Removing a favorite moves its notes to Global and leaves the folder on disk. Deleting a note is permanent.

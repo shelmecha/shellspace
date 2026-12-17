@@ -87,6 +87,9 @@ test("failed and interrupted edits leave committed text intact", () => {
 })
 
 test("a verified backup includes committed WAL changes and restores with no overwrite", () => {
+  const pin = join(project, "日本語, 🥝 & 'file'.txt")
+  writeFileSync(pin, "")
+  send({op:"pin-file",path:pin})
   const folder = send({op:"folder",path:project,name:"Studio"}).saved
   const prior = send({op:"note",folder,body:"First\n雪",color:3}).notes[0]
   send({op:"resize",prior,width:32,height:8})
@@ -104,6 +107,7 @@ test("a verified backup includes committed WAL changes and restores with no over
   const restored = request({op:"load"},other)
   expect(restored).toEqual(expected)
   expect(restored.notes).toHaveLength(2)
+  expect(restored.pins).toEqual([{ id: 1, path: pin, name: "日本語, 🥝 & 'file'.txt", exists: true }])
   expect(restored.notes[1]).toMatchObject({body:"First\n雪",color:3,width:32,height:8,folder_id:folder})
 }, 20000) // Includes two durable snapshots and checks on both sides of each copy.
 
@@ -121,3 +125,37 @@ test("corrupt inputs and unrelated databases cannot replace or create a board", 
   expect(load).toThrow()
   expect(readFileSync(databasePath(root),"utf8")).toBe("broken database")
 })
+
+test("keeps literal paths, deduplicates batches and preserves missing files until unpinned", () => {
+  const name = "日本語, 🥝 & [pin] 'file'.txt"
+  const first = join(project, name)
+  const second = join(project, "other.txt")
+  writeFileSync(first, "")
+  writeFileSync(second, "")
+  const saved = send({op:"pin-file",path:'  "' + first + '"  '})
+  expect(saved.pins).toEqual([{ id: saved.saved!, name, path: first, exists: true }])
+  expect(() => send({op:"pin-file",path:first.toUpperCase()})).toThrow("already pinned")
+  expect(() => send({op:"pin-file",path:project})).toThrow("Choose an existing file")
+  expect(() => send({op:"pin-files",paths:[project, first + "\0"]})).toThrow("Choose an existing file")
+  const batch = send({op:"pin-files",paths:[first, project, second, first]})
+  expect(batch.saved).toBe(saved.saved)
+  expect(batch.pins.map(pin => pin.path)).toEqual([second, first])
+  renameSync(first, first + ".moved")
+  rmSync(second)
+  expect(load().pins.map(pin => pin.exists)).toEqual([false, false])
+  expect(send({op:"unpin-file",id:saved.saved}).pins.map(pin => pin.path)).toEqual([second])
+})
+
+test("legacy beta backups restore before the pins migration", () => {
+  send({op:"note",folder:null,body:"Legacy note",color:1})
+  const db = new Database(databasePath(root))
+  try { db.exec("DROP TABLE pinned_files") } finally { db.close() }
+  copyBoard("--backup", backup, root)
+  const other = join(root, "Legacy restore")
+  copyBoard("--restore", backup, other)
+  const restored = new Database(databasePath(other), {readonly:true})
+  try {
+    expect(restored.query("SELECT name FROM sqlite_schema WHERE name='pinned_files'").get()).toBeNull()
+  } finally { restored.close() }
+  expect(request({op:"load"}, other)).toMatchObject({ notes:[{ body:"Legacy note" }], pins:[] })
+}, 20000)

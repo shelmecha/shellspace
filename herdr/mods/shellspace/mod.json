@@ -1,0 +1,9 @@
+{
+  "place": "none",
+  "title": "Shellspace",
+  "focusable": true,
+  "overlay": { "width": 340, "height": 480 },
+  "palette": [
+    { "title": "Shellspace: Open Pinned Files", "command": "mod.open", "args": { "name": "shellspace" } }
+  ]
+}

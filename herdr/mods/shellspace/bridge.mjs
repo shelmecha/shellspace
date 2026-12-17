@@ -1,0 +1,151 @@
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, realpathSync, statSync } from "node:fs";
+import { homedir } from "node:os";
+import { basename, dirname, isAbsolute, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const flags = { list: "--pins-list", add: "--pins-add", remove: "--pins-remove", reveal: "--reveal" };
+let rawArgs = process.argv.slice(2);
+let explicitRoot;
+if (rawArgs[0] === "--data-root") {
+  explicitRoot = rawArgs[1];
+  rawArgs = rawArgs.slice(2);
+}
+const [command, ...args] = rawArgs;
+const exe = fileURLToPath(new URL("./Shellspace.exe", import.meta.url));
+
+function isFile(path) {
+  try { return !!path && !path.includes("\0") && statSync(path, { throwIfNoEntry: false })?.isFile() === true; }
+  catch { return false; }
+}
+
+const revealScript = String.raw`
+$ErrorActionPreference = 'Stop'
+Add-Type @'
+using System;
+using System.Runtime.InteropServices;
+public static class ShellspaceReveal {
+  [DllImport("ole32.dll")]
+  static extern int CoInitializeEx(IntPtr reserved, uint flags);
+  [DllImport("ole32.dll")]
+  static extern void CoUninitialize();
+  [DllImport("shell32.dll", ExactSpelling=true, CharSet=CharSet.Unicode)]
+  static extern IntPtr ILCreateFromPathW(string path);
+  [DllImport("shell32.dll")]
+  static extern void ILFree(IntPtr pidl);
+  [DllImport("shell32.dll")]
+  static extern int SHOpenFolderAndSelectItems(IntPtr pidl, uint count, IntPtr children, uint flags);
+  public static void Select(string path) {
+    int status = CoInitializeEx(IntPtr.Zero, 6);
+    if (status != 0 && status != 1 && status != unchecked((int)0x80010106))
+      Marshal.ThrowExceptionForHR(status);
+    try {
+      IntPtr pidl = ILCreateFromPathW(path);
+      if (pidl == IntPtr.Zero) throw new InvalidOperationException("Could not resolve file in File Explorer.");
+      try {
+        int hr = SHOpenFolderAndSelectItems(pidl, 0, IntPtr.Zero, 0);
+        if (hr < 0) Marshal.ThrowExceptionForHR(hr);
+      } finally { ILFree(pidl); }
+    } finally { if (status == 0 || status == 1) CoUninitialize(); }
+  }
+}
+'@
+[ShellspaceReveal]::Select($env:SHELLSPACE_REVEAL_FILE)
+`;
+
+function reveal(path) {
+  if (!isFile(path)) throw new Error("File unavailable. It may have been moved or deleted.");
+  const system = process.env.SystemRoot;
+  if (!system || !isAbsolute(system)) throw new Error("Windows system folder unavailable.");
+  const result = spawnSync(join(system, "System32", "WindowsPowerShell", "v1.0", "powershell.exe"), [
+    "-NoProfile", "-NonInteractive", "-Sta", "-EncodedCommand", Buffer.from(revealScript, "utf16le").toString("base64"),
+  ], { env: { ...process.env, SHELLSPACE_REVEAL_FILE: resolve(path) }, encoding: "utf8", windowsHide: true, timeout: 20000 });
+  if (result.error || result.status !== 0) throw new Error("Could not reveal file in File Explorer.");
+  return { ok: true };
+}
+
+function pinFiles(db, paths) {
+  const find = db.prepare("SELECT id FROM pinned_files WHERE canonical=?");
+  const insert = db.prepare("INSERT INTO pinned_files(path,canonical,name) VALUES(?,?,?)");
+  let saved;
+  for (const picked of paths) {
+    const raw = picked.trim().replace(/^(["'])([\s\S]*)\1$/, "$2");
+    if (!raw) continue;
+    const path = resolve(raw.replace(/^~(?=[\\/]|$)/, () => homedir()));
+    if (!isFile(path)) continue;
+    let canonical;
+    try { canonical = realpathSync.native(path).toLowerCase(); } catch { continue; }
+    saved = find.get(canonical)?.id ?? Number(insert.run(path, canonical, basename(path)).lastInsertRowid);
+  }
+  if (saved === undefined) throw new Error("Choose an existing file.");
+  return saved;
+}
+
+async function fallback() {
+  if (command === "reveal") return reveal(args[0]);
+  const id = Number(args[0]);
+  if (command === "remove" && (!/^\d+$/.test(args[0]) || !Number.isSafeInteger(id) || id < 1))
+    throw new Error("Invalid pin ID.");
+  const root = explicitRoot || process.env.SHELLSPACE_DATA_ROOT || process.env.LOCALAPPDATA;
+  if (!root || !isAbsolute(root)) throw new Error("Shellspace needs a local AppData folder.");
+  const file = join(root, "Shellspace", "shellspace.sqlite3");
+  const { DatabaseSync } = await import("node:sqlite");
+  mkdirSync(dirname(file), { recursive: true });
+  const db = new DatabaseSync(file);
+  try {
+    db.exec("PRAGMA busy_timeout=1000; PRAGMA foreign_keys=ON; PRAGMA trusted_schema=OFF;");
+    // Initialize the full board schema so a bridge-created profile is also a valid backup source.
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS folders (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, path TEXT NOT NULL,
+        canonical TEXT UNIQUE NOT NULL, name TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS notes (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        folder_id INTEGER REFERENCES folders(id) ON DELETE SET NULL,
+        body TEXT NOT NULL, color INTEGER NOT NULL CHECK(color BETWEEN 0 AND 3)
+      );
+      CREATE TABLE IF NOT EXISTS note_sizes (
+        note_id INTEGER PRIMARY KEY REFERENCES notes(id) ON DELETE CASCADE,
+        width INTEGER NOT NULL CHECK(width > 0), height INTEGER NOT NULL CHECK(height > 0)
+      );
+      CREATE TABLE IF NOT EXISTS pinned_files (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, path TEXT NOT NULL,
+        canonical TEXT UNIQUE NOT NULL, name TEXT NOT NULL
+      );
+    `);
+    db.exec(command === "list" ? "BEGIN" : "BEGIN IMMEDIATE");
+    let rows, saved;
+    try {
+      if (command === "add") saved = pinFiles(db, args);
+      if (command === "remove") db.prepare("DELETE FROM pinned_files WHERE id=?").run(id);
+      rows = db.prepare("SELECT id,name,path FROM pinned_files ORDER BY id DESC").all();
+      db.exec("COMMIT");
+    } catch (error) {
+      db.exec("ROLLBACK");
+      throw error;
+    }
+    return { ok: true, pins: rows.map(row => ({ ...row, exists: isFile(row.path) })), saved };
+  } finally { db.close(); }
+}
+
+try {
+  if (explicitRoot !== undefined && (!explicitRoot.trim() || explicitRoot.startsWith("--")))
+    throw new Error("Invalid Shellspace data root.");
+  if (!Object.hasOwn(flags, command) || (command === "list" && args.length) ||
+      ((command === "remove" || command === "reveal") && args.length !== 1))
+    throw new Error("Invalid Shellspace command.");
+  if (existsSync(exe)) {
+    const prefix = explicitRoot ? ["--data-root", explicitRoot] : [];
+    const child = spawnSync(exe, [...prefix, flags[command], ...args], { encoding: "utf8", windowsHide: true, timeout: 22000 });
+    if (child.error) throw child.error;
+    if (child.status !== 0) process.exitCode = 1;
+    const payload = JSON.parse(child.stdout);
+    console.log(JSON.stringify(payload));
+  } else {
+    console.log(JSON.stringify(await fallback()));
+  }
+} catch (e) {
+  process.exitCode = 1;
+  console.log(JSON.stringify({ ok: false, error: e.message }));
+}

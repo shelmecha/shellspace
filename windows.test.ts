@@ -1,8 +1,9 @@
 import { afterAll, afterEach, expect, spyOn, test } from "bun:test"
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs"
+import { dlopen } from "bun:ffi"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"
 import { homedir, tmpdir } from "node:os"
 import { basename, isAbsolute, join } from "node:path"
-import { browse, openFolder, startPowerShell } from "./windows"
+import { browse, copyTextToClipboard, openFolder, readTextFromClipboard, revealInExplorer, startPowerShell, type ClipboardDriver } from "./windows"
 
 const root = mkdtempSync(join(tmpdir(), "shellspace-windows-test-"))
 const folder = join(root, "日本語 🥝 & [test] ' " + String.fromCharCode(96) + "$(read-as-text)")
@@ -33,6 +34,76 @@ test("passes the literal favorite as the terminal working directory through Crea
 test("reports missing or invalid favorites before spawning a terminal", () => {
   expect(() => openFolder(absent)).toThrow("Folder unavailable")
   expect(() => openFolder(folder + "\0suffix")).toThrow("Folder unavailable")
+})
+
+test("allocates real Win32 HGLOBAL UTF-16LE clipboard buffers without clobbering the user clipboard", () => {
+  const path = String.raw`C:\Temp\日本語, 🥝 & [pin] 'file'.txt`
+  expect(() => copyTextToClipboard(path + "\0")).toThrow("null characters")
+  const kernel = dlopen("kernel32.dll", {
+    GlobalFree: { args: ["ptr"], returns: "ptr" },
+  })
+  let storedHandle: Parameters<ClipboardDriver["SetClipboardData"]>[1] = null
+  let openAttempts = 0
+  let failSet = false
+  let destroyed = 0
+  const releaseStored = () => {
+    if (storedHandle) {
+      kernel.symbols.GlobalFree(storedHandle as never)
+      storedHandle = null
+    }
+  }
+  const driver: ClipboardDriver = {
+    CreateWindowExW: () => 1n,
+    DestroyWindow: () => { destroyed++; return 1 },
+    OpenClipboard: () => (++openAttempts === 1 ? 0 : 1),
+    CloseClipboard: () => 1,
+    EmptyClipboard: () => { releaseStored(); return 1 },
+    SetClipboardData: (format, handle) => {
+      expect(format).toBe(13)
+      if (failSet) return null
+      storedHandle = handle
+      return handle
+    },
+    IsClipboardFormatAvailable: (format) => (format === 13 && storedHandle ? 1 : 0),
+    GetClipboardData: (format) => (format === 13 ? storedHandle : null),
+  }
+  try {
+    expect(readTextFromClipboard(driver)).toBeNull()
+    copyTextToClipboard(path, driver)
+    expect(openAttempts).toBeGreaterThanOrEqual(2)
+    expect(destroyed).toBe(1)
+    expect(readTextFromClipboard(driver)).toBe(path)
+    copyTextToClipboard("", driver)
+    expect(readTextFromClipboard(driver)).toBe("")
+    failSet = true
+    expect(() => copyTextToClipboard("cleanup-on-fail", driver)).toThrow("Could not write")
+    expect(storedHandle).toBeNull()
+  } finally {
+    releaseStored()
+    kernel.close()
+  }
+
+  // On dedicated CI runners, also exercise the live user32 clipboard round-trip.
+  if (process.env.CI === "true") {
+    copyTextToClipboard(path)
+    expect(readTextFromClipboard()).toBe(path)
+  }
+})
+
+test("creates and frees Explorer PIDLs for literal file paths", () => {
+  const file = join(folder, "日本語, 🥝 & [pin] 'file'.txt")
+  writeFileSync(file, "")
+  let called = 0
+  revealInExplorer(file, pidl => {
+    expect(pidl).toBeTruthy()
+    called++
+    return 0
+  })
+  expect(called).toBe(1)
+  expect(() => revealInExplorer(file, () => -2147467259)).toThrow("HRESULT -2147467259")
+  for (const path of [absent, file + "\0suffix", folder]) {
+    expect(() => revealInExplorer(path, () => { throw new Error("Unexpected PIDL") })).toThrow("File unavailable")
+  }
 })
 
 function runPickerProbe(replaceDialogCall: string): void {

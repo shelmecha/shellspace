@@ -3,15 +3,20 @@ import { mkdirSync, realpathSync, statSync } from "node:fs"
 import { homedir } from "node:os"
 import { basename, dirname, isAbsolute, join, resolve } from "node:path"
 import type { BoardState } from "./board"
-import { openFolder } from "./windows"
+import { copyTextToClipboard, isFile, openFolder, revealInExplorer } from "./windows"
 export { browse } from "./windows"
 
 type Folder = BoardState["folders"][number]
 type Note = BoardState["notes"][number] & { folder_id: number | null }
-type Snapshot = { folders: Folder[], notes: Note[], saved: number | null }
+export type PinnedFile = { id: number; name: string; path: string; exists: boolean }
+type Snapshot = { folders: Folder[], notes: Note[], pins: PinnedFile[], saved: number | null }
+type ExternalAction = { op: "open", path: string } | { op: "reveal-file", path: string } | { op: "copy-path", path: string }
 type Action =
   | { op: "load" }
-  | { op: "open", path: string }
+  | ExternalAction
+  | { op: "pin-file", path: string, name?: string }
+  | { op: "pin-files", paths: string[] }
+  | { op: "unpin-file", id: number }
   | { op: "folder", path: string, name?: string, prior?: Folder }
   | { op: "remove-folder", prior: Folder }
   | { op: "note", folder: number | null, body: string, color: number, prior?: Note, size?: { width: number, height: number } }
@@ -33,13 +38,17 @@ const schema = `
     note_id INTEGER PRIMARY KEY REFERENCES notes(id) ON DELETE CASCADE,
     width INTEGER NOT NULL CHECK(width > 0), height INTEGER NOT NULL CHECK(height > 0)
   );
+  CREATE TABLE IF NOT EXISTS pinned_files (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, path TEXT NOT NULL,
+    canonical TEXT UNIQUE NOT NULL, name TEXT NOT NULL
+  );
 `
 const folders = "SELECT id,name,path FROM folders"
 const notes = "SELECT id,body,color,folder_id,width,height FROM notes LEFT JOIN note_sizes ON note_sizes.note_id = notes.id"
 const changed = "Changed in another window. Cancel and refresh with F5."
 export class ConflictError extends Error {}
 
-export function databasePath(root = process.env.LOCALAPPDATA): string {
+export function databasePath(root = process.env.SHELLSPACE_DATA_ROOT || process.env.LOCALAPPDATA): string {
   if (!root || !isAbsolute(root)) throw new Error("Shellspace needs a local AppData folder.")
   return join(root, "Shellspace", "shellspace.sqlite3")
 }
@@ -77,15 +86,44 @@ function saveSize(db: Database, id: number, {width, height}: {width: number, hei
   return id
 }
 
-function mutate(db: Database, data: Exclude<Action, {op:"load" | "open"}>): number | null {
+function savePins(db: Database, data: Extract<Action, {op:"pin-file" | "pin-files"}>): number {
+  const single = data.op === "pin-file"
+  let saved: number | undefined
+  for (const picked of single ? [data.path] : data.paths) {
+    const raw = picked.trim().replace(/^(["'])([\s\S]*)\1$/, "$2")
+    const path = resolve(raw.replace(/^~(?=[\\/]|$)/, () => homedir()))
+    let canonical: string
+    try {
+      if (!raw || !isFile(path)) continue
+      canonical = realpathSync.native(path).toLowerCase()
+    } catch { continue }
+    const prior = db.query<{ id: number }, [string]>("SELECT id FROM pinned_files WHERE canonical=?").get(canonical)
+    if (prior) {
+      if (single) throw new Error("This file is already pinned.")
+      saved = prior.id
+    } else {
+      const name = (single && data.name?.trim()) || basename(path)
+      saved = Number(db.run("INSERT INTO pinned_files(path,canonical,name) VALUES(?,?,?)", [path,canonical,name]).lastInsertRowid)
+    }
+  }
+  if (saved === undefined) throw new Error("Choose an existing file.")
+  return saved
+}
+
+function mutate(db: Database, data: Exclude<Action, {op:"load"} | ExternalAction>): number | null {
   // Compare the complete original row under the write lock, including size and board.
-  if (data.prior) {
+  if ("prior" in data && data.prior) {
     const query = data.op.endsWith("folder") ? folders : notes
     const stored = db.query(query + " WHERE id=?").get(data.prior.id)
     const prior: Record<string, unknown> = data.prior
     if (!stored || Object.entries(stored).some(([key, value]) => prior[key] !== value)) throw new ConflictError(changed)
   }
   switch (data.op) {
+    case "pin-file":
+    case "pin-files": return savePins(db, data)
+    case "unpin-file":
+      db.run("DELETE FROM pinned_files WHERE id=?", [data.id])
+      return null
     case "folder": return saveFolder(db, data)
     case "remove-folder":
       db.run("DELETE FROM folders WHERE id=?", [data.prior.id])
@@ -116,9 +154,10 @@ function mutate(db: Database, data: Exclude<Action, {op:"load" | "open"}>): numb
 export function request(input: object, testRoot?: string): Snapshot {
   if (process.env.NODE_ENV === "test" && !testRoot) throw new Error("Tests require an isolated store")
   const data = input as Action
-  if (data.op === "open") {
-    openFolder(data.path)
-    return { folders: [], notes: [], saved: null }
+  if (data.op === "open" || data.op === "reveal-file" || data.op === "copy-path") {
+    const action = { open: openFolder, "reveal-file": revealInExplorer, "copy-path": copyTextToClipboard }
+    action[data.op](data.path)
+    return { folders: [], notes: [], pins: [], saved: null }
   }
   const file = databasePath(testRoot)
   mkdirSync(dirname(file), { recursive: true })
@@ -130,8 +169,14 @@ export function request(input: object, testRoot?: string): Snapshot {
       saved: data.op === "load" ? null : mutate(db, data),
       folders: db.query<Folder, []>(folders + " ORDER BY id").all(),
       notes: db.query<Note, []>(notes + " ORDER BY id DESC").all(),
+      pins: db.query<Omit<PinnedFile, "exists">, []>("SELECT id,name,path FROM pinned_files ORDER BY id DESC").all(),
     }))
-    return data.op === "load" ? run.deferred() : run.immediate()
+    const snapshot = data.op === "load" ? run.deferred() : run.immediate()
+    return { ...snapshot, pins: snapshot.pins.map(pin => {
+      let exists = false
+      try { exists = isFile(pin.path) } catch { /* Unreachable paths remain pinned. */ }
+      return { ...pin, exists }
+    }) }
   } catch (e) {
     if ((e as { code?: string }).code === "SQLITE_BUSY") throw new Error("Board busy. Try again shortly.")
     throw e

@@ -7,7 +7,7 @@ import { request, browse, ConflictError } from "./backend"
 import { copyBoard } from "./recovery"
 import { version } from "./package.json"
 
-export function mount(renderer: CliRenderer, send = request) {
+export function mount(renderer: CliRenderer, send: (action: object) => Omit<ReturnType<typeof request>, "pins"> = request) {
   let snapshot = send({ op: "load" })
   let view: BoxRenderable | undefined
   let modal: BoxRenderable | undefined
@@ -302,7 +302,36 @@ export function mount(renderer: CliRenderer, send = request) {
 }
 
 async function run(args: string[]) {
+  let root: string | undefined
+  if (args[0] === "--data-root") {
+    if (!args[1]?.trim() || args[1].startsWith("--")) throw new Error("Invalid arguments. Run Shellspace --help.")
+    root = args[1]
+    args = args.slice(2)
+  }
   const [command, file] = args
+  if (["--pins-list", "--pins-add", "--pins-remove", "--reveal", "--copy-path"].includes(command)) {
+    try {
+      let result: object
+      const send = (action: object) => request(action, root)
+      if (command === "--pins-add") {
+        const { pins, saved } = send({ op: "pin-files", paths: args.slice(1) })
+        result = { pins, saved }
+      } else if (command === "--pins-list" && args.length === 1) {
+        result = { pins: send({ op: "load" }).pins }
+      } else if (command === "--pins-remove" && args.length === 2) {
+        const id = Number(file)
+        if (!/^\d+$/.test(file) || !Number.isSafeInteger(id) || id < 1) throw new Error("Invalid pin ID.")
+        result = { pins: send({ op: "unpin-file", id }).pins }
+      } else if ((command === "--reveal" || command === "--copy-path") && args.length === 2 && file) {
+        send({ op: command === "--reveal" ? "reveal-file" : "copy-path", path: file })
+        result = {}
+      } else throw new Error("Invalid arguments. Run Shellspace --help.")
+      return console.log(JSON.stringify({ ok: true, ...result }))
+    } catch (e) {
+      process.exitCode = 1
+      return console.log(JSON.stringify({ ok: false, error: (e as Error).message }))
+    }
+  }
   if (command === "--version") return console.log(version)
   if (command === "--help" || command === "-h") {
     return console.log([
@@ -314,14 +343,14 @@ async function run(args: string[]) {
     ].join("\n"))
   }
   if ((command === "--backup" || command === "--restore") && args.length === 2 && file.trim()) {
-    const result = copyBoard(command, file)
+    const result = copyBoard(command, file, root)
     return console.log((command === "--backup" ? "Backup saved to " : "Restored to ") + result)
   }
   if (args.length) throw new Error("Invalid arguments. Run Shellspace --help.")
   if (!process.stdin.isTTY || !process.stdout.isTTY) throw new Error("Open Shellspace in an interactive terminal.")
   const renderer = await createCliRenderer({useMouse:true, enableMouseMovement:true, consoleMode:"disabled", exitOnCtrlC:false})
   try {
-    mount(renderer)
+    mount(renderer, action => request(action, root))
     await renderer.closed
   } finally {
     if (!renderer.isDestroyed) renderer.destroy()

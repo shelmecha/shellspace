@@ -6,6 +6,156 @@ import { dirname, isAbsolute, join, resolve } from "node:path"
 const directoryUnavailable = "Folder unavailable. Edit the favorite to update its path."
 const pickerUnavailable = "Browse unavailable. Paste the folder path instead."
 
+export function isFile(path: string): boolean {
+  return Boolean(path && !path.includes("\0") && statSync(path, { throwIfNoEntry: false })?.isFile())
+}
+
+export function revealInExplorer(path: string, selectItems?: (pidl: NonNullable<ReturnType<typeof ptr>> | bigint) => number): void {
+  if (!isFile(path)) throw new Error("File unavailable. It may have been moved or deleted.")
+  const ole = dlopen("ole32.dll", {
+    CoInitializeEx: { args: ["ptr", "u32"], returns: "i32" },
+    CoUninitialize: { args: [], returns: "void" },
+  })
+  try {
+    const status = ole.symbols.CoInitializeEx(null, 0x2 | 0x4)
+    if (status !== 0 && status !== 1 && status !== -2147417850)
+      throw new Error(`Could not initialize Explorer integration (HRESULT ${status}).`)
+    try {
+      const shell = dlopen("shell32.dll", {
+        ILCreateFromPathW: { args: ["ptr"], returns: "ptr" },
+        ILFree: { args: ["ptr"], returns: "void" },
+        SHOpenFolderAndSelectItems: { args: ["ptr", "u32", "ptr", "u32"], returns: "i32" },
+      })
+      try {
+        const filename = wide(resolve(path))
+        const pidl = shell.symbols.ILCreateFromPathW(ptr(filename))
+        if (!pidl) throw new Error("Could not resolve file in File Explorer.")
+        try {
+          const hr = selectItems ? selectItems(pidl) : shell.symbols.SHOpenFolderAndSelectItems(pidl, 0, null, 0)
+          if (hr < 0) throw new Error(`Could not reveal file in File Explorer (HRESULT ${hr}).`)
+        } finally { shell.symbols.ILFree(pidl) }
+      } finally { shell.close() }
+    } finally {
+      if (status === 0 || status === 1) ole.symbols.CoUninitialize()
+    }
+  } finally { ole.close() }
+}
+
+const unicodeText = 13
+function userClipboard() {
+  return dlopen("user32.dll", {
+    OpenClipboard: { args: ["ptr"], returns: "i32" },
+    CloseClipboard: { args: [], returns: "i32" },
+    EmptyClipboard: { args: [], returns: "i32" },
+    SetClipboardData: { args: ["u32", "ptr"], returns: "ptr" },
+    GetClipboardData: { args: ["u32"], returns: "ptr" },
+    IsClipboardFormatAvailable: { args: ["u32"], returns: "i32" },
+    CreateWindowExW: {
+      args: ["u32", "ptr", "ptr", "u32", "i32", "i32", "i32", "i32", "ptr", "ptr", "ptr", "ptr"],
+      returns: "ptr",
+    },
+    DestroyWindow: { args: ["ptr"], returns: "i32" },
+  })
+}
+
+function clipboardMemory() {
+  return dlopen("kernel32.dll", {
+    GlobalAlloc: { args: ["u32", "usize"], returns: "ptr" },
+    GlobalLock: { args: ["ptr"], returns: "ptr" },
+    GlobalUnlock: { args: ["ptr"], returns: "i32" },
+    GlobalFree: { args: ["ptr"], returns: "ptr" },
+    GlobalSize: { args: ["ptr"], returns: "usize" },
+    RtlMoveMemory: { args: ["ptr", "ptr", "usize"], returns: "void" },
+  })
+}
+
+type ClipboardPointer = ReturnType<typeof ptr> | bigint | null
+export type ClipboardDriver = {
+  OpenClipboard: (owner: ClipboardPointer) => number
+  CloseClipboard: () => number
+  EmptyClipboard: () => number
+  SetClipboardData: (format: number, handle: ClipboardPointer) => ClipboardPointer
+  GetClipboardData: (format: number) => ClipboardPointer
+  IsClipboardFormatAvailable: (format: number) => number
+  CreateWindowExW: (
+    exStyle: number, className: ClipboardPointer, windowName: ClipboardPointer, style: number,
+    x: number, y: number, width: number, height: number,
+    parent: ClipboardPointer, menu: ClipboardPointer, instance: ClipboardPointer, param: ClipboardPointer,
+  ) => ClipboardPointer
+  DestroyWindow: (owner: ClipboardPointer) => number
+}
+
+function openClipboard(api: ClipboardDriver, owner: ClipboardPointer) {
+  for (let attempt = 0; attempt < 5; attempt++) {
+    if (api.OpenClipboard(owner)) return
+    if (attempt < 4) Bun.sleepSync(15)
+  }
+  throw new Error("Could not open the Windows clipboard.")
+}
+
+export function copyTextToClipboard(text: string, driver?: ClipboardDriver): void {
+  if (text.includes("\0")) throw new Error("Clipboard text cannot contain null characters.")
+  const user = driver ? null : userClipboard()
+  try {
+    const api = driver ?? (user!.symbols as unknown as ClipboardDriver)
+    // EmptyClipboard needs an owning window before SetClipboardData. Use a hidden control.
+    const windowClass = wide("STATIC")
+    const owner = api.CreateWindowExW(0, ptr(windowClass), null, 0, 0, 0, 0, 0, null, null, null, null)
+    if (!owner) throw new Error("Could not create a Windows clipboard owner.")
+    try {
+      const kernel = clipboardMemory()
+      try {
+        const mem = kernel.symbols
+        const bytes = wide(text)
+        const handle = mem.GlobalAlloc(0x0002, bytes.length)
+        if (!handle) throw new Error("Could not allocate Windows clipboard memory.")
+        let transferred = false
+        try {
+          const address = mem.GlobalLock(handle)
+          if (!address) throw new Error("Could not lock Windows clipboard memory.")
+          try { mem.RtlMoveMemory(address, ptr(bytes), bytes.length) }
+          finally { mem.GlobalUnlock(handle) }
+          openClipboard(api, owner)
+          try {
+            transferred = Boolean(api.EmptyClipboard() && api.SetClipboardData(unicodeText, handle))
+            if (!transferred) throw new Error("Could not write the Windows clipboard.")
+          } finally { api.CloseClipboard() }
+        } finally {
+          if (!transferred) mem.GlobalFree(handle)
+        }
+      } finally { kernel.close() }
+    } finally { api.DestroyWindow(owner) }
+  } finally { user?.close() }
+}
+
+export function readTextFromClipboard(driver?: ClipboardDriver): string | null {
+  const user = driver ? null : userClipboard()
+  try {
+    const api = driver ?? (user!.symbols as unknown as ClipboardDriver)
+    openClipboard(api, null)
+    try {
+      if (!api.IsClipboardFormatAvailable(unicodeText)) return null
+      const handle = api.GetClipboardData(unicodeText)
+      if (!handle) throw new Error("Could not read the Windows clipboard.")
+      const kernel = clipboardMemory()
+      try {
+        const mem = kernel.symbols
+        const address = mem.GlobalLock(handle)
+        if (!address) throw new Error("Could not lock Windows clipboard memory.")
+        try {
+          const size = Number(mem.GlobalSize(handle))
+          const bytes = Buffer.alloc(size - size % 2)
+          if (!bytes.length) return ""
+          mem.RtlMoveMemory(ptr(bytes), address, bytes.length)
+          let end = 0
+          while (end < bytes.length && bytes.readUInt16LE(end) !== 0) end += 2
+          return bytes.toString("utf16le", 0, end)
+        } finally { mem.GlobalUnlock(handle) }
+      } finally { kernel.close() }
+    } finally { api.CloseClipboard() }
+  } finally { user?.close() }
+}
+
 function isDirectory(path: string): boolean {
   return Boolean(path && !path.includes("\0") && statSync(path, { throwIfNoEntry: false })?.isDirectory())
 }

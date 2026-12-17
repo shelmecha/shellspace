@@ -9,12 +9,14 @@ function check(db: Database) {
   if (integrity.length !== 1 || integrity[0][0] !== "ok" || db.query("PRAGMA foreign_key_check").get())
     throw new Error("Database failed its integrity check.")
   const tables = db.query("SELECT name FROM sqlite_schema WHERE type='table' ORDER BY name").values().flat()
-  if (tables.join(",") !== "folders,note_sizes,notes,sqlite_sequence" ||
+  if (!["folders,note_sizes,notes", "folders,note_sizes,notes,pinned_files"].includes(
+      tables.filter(t => t !== "sqlite_sequence").join(",")) ||
       db.query("SELECT 1 FROM sqlite_schema WHERE type IN ('trigger','view')").get())
     throw new Error("Expected a Shellspace backup. For an older board, open it in Shellspace first.")
   db.query("SELECT id,path,canonical,name FROM folders LIMIT 0").all()
   db.query("SELECT id,folder_id,body,color FROM notes LIMIT 0").all()
   db.query("SELECT note_id,width,height FROM note_sizes LIMIT 0").all()
+  if (tables.includes("pinned_files")) db.query("SELECT id,path,canonical,name FROM pinned_files LIMIT 0").all()
 }
 
 // A SQLite snapshot includes committed WAL data. Never overwrite an existing file,

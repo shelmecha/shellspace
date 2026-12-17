@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.1.0-beta.2] - 2026-12-18
+
+- Add a Herdr Desktop sticky-note toolbar button and side pane (`./herdr/install.ps1`) for a shared global list of pinned files with 1-click path copy, parent-folder disambiguation, missing-file status and File Explorer item selection.
+- Add headless pinned-file commands (`--pins-list`, `--pins-add`, `--pins-remove`, `--reveal`, `--copy-path`) backed by Win32 `SHOpenFolderAndSelectItems` and `SetClipboardData`, while keeping `--backup` and `--restore` compatible with `0.1.0-beta.1` databases.
+
 ## [0.1.0-beta.1] - 2026-12-17
 
 - Include standalone Windows x64 binaries, usage terms, runtime notices and a SHA-256 checksum.

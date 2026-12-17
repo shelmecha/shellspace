@@ -41,6 +41,22 @@ If another window changes the note or removes its folder, the editor stays open 
 
 If a folder moves, press **E** to update its path. If Browse is unavailable, paste the path. Shellspace uses PowerShell 7 in its standard installation location when available, then Windows PowerShell. The launched shell loads its normal profile.
 
+## Pinned files
+
+Use these commands with `Shellspace.exe` in PowerShell. Results are JSON.
+
+| Command | Effect |
+| --- | --- |
+| `--pins-list` | List all pins, including missing files |
+| `--pins-add <path...>` | Pin one or more existing files |
+| `--pins-remove <id>` | Remove a pin by its numeric ID |
+| `--reveal <path>` | Open File Explorer with the file selected |
+| `--copy-path <path>` | Copy the path as text |
+
+Quote paths that contain spaces. To use a separate profile, put `--data-root <dir>` before the command or set `SHELLSPACE_DATA_ROOT`. The executable creates its `Shellspace` data subdirectory there.
+
+From a source checkout, the optional `./herdr/install.ps1` adds the Shellspace pane to Herdr Desktop's editor toolbar.
+
 ## Backup and recovery
 
 The local database is `%LOCALAPPDATA%\Shellspace\shellspace.sqlite3`. It contains folder paths and note text in plain form. Keep backups private. Before upgrading, close the app and keep a copy of the data folder. Updating the executable leaves that folder in place.
