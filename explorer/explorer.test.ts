@@ -317,7 +317,7 @@ function exerciseNative(dir: string) {
     const db = new Database(join(profile, "Shellspace", "shellspace.sqlite3"), { readonly: true })
     try {
       expect(db.query("SELECT path FROM pinned_files ORDER BY id").all()).toEqual([
-        { path: folder }, { path: file }, { path: bgDirect }, { path: bgPersist }, { path: classicFolder },
+        { path: file },
       ])
       expect(db.query("SELECT path FROM folders ORDER BY id").all()).toEqual([
         { path: folder }, { path: bgDirect }, { path: bgPersist }, { path: classicFolder },

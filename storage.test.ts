@@ -107,7 +107,10 @@ test("a verified backup includes committed WAL changes and restores with no over
   const restored = request({op:"load"},other)
   expect(restored).toEqual(expected)
   expect(restored.notes).toHaveLength(2)
-  expect(restored.pins).toEqual([{ id: 1, path: pin, name: "日本語, 🥝 & 'file'.txt", exists: true, kind: "file" }])
+  expect(restored.pins).toEqual([
+    { id: folder!, key: "folder:" + folder, path: project, name: "Studio", exists: true, kind: "folder", noteCount: 1 },
+    { id: 1, key: "file:1", path: pin, name: "日本語, 🥝 & 'file'.txt", exists: true, kind: "file", noteCount: 0 },
+  ])
   expect(restored.notes[1]).toMatchObject({body:"First\n雪",color:3,width:32,height:8,folder_id:folder})
 }, 20000) // Includes two durable snapshots and checks on both sides of each copy.
 
@@ -133,20 +136,68 @@ test("keeps literal paths, deduplicates batches and preserves missing files unti
   writeFileSync(first, "")
   writeFileSync(second, "")
   const saved = send({op:"pin-file",path:'  "' + first + '"  '})
-  expect(saved.pins).toEqual([{ id: saved.saved!, name, path: first, exists: true, kind: "file" }])
+  expect(saved.pins).toEqual([{ id: saved.saved!, key: "file:" + saved.saved, name, path: first, exists: true, kind: "file", noteCount: 0 }])
   expect(() => send({op:"pin-file",path:first.toUpperCase()})).toThrow("already pinned")
   expect(() => send({op:"pin-files",paths:[first + "\0"]})).toThrow("Choose an existing file or folder.")
   const favorite = send({op:"folder",path:project,name:"Existing favorite"})
   const batch = send({op:"pin-files",paths:[first, project, second, first]})
   expect(batch.saved).toBe(saved.saved)
-  expect(batch.pins.map(pin => pin.path)).toEqual([second, project, first])
-  expect(batch.pins[1]).toMatchObject({ kind:"folder", exists:true })
+  expect(batch.pins.map(pin => pin.path)).toEqual([project, second, first])
+  expect(batch.pins[0]).toMatchObject({ kind:"folder", exists:true })
   expect(batch.folders).toEqual(favorite.folders)
   renameSync(first, first + ".moved")
   rmSync(second)
-  expect(load().pins.map(pin => pin.exists)).toEqual([false, true, false])
-  expect(send({op:"unpin-file",id:saved.saved}).pins.map(pin => pin.path)).toEqual([second, project])
+  expect(load().pins.map(pin => pin.exists)).toEqual([true, false, false])
+  expect(send({op:"unpin-file",id:saved.saved}).pins.map(pin => pin.path)).toEqual([project, second])
 })
+
+function seedLegacy(rows: [string, string][]) {
+  send({op:"load"})
+  const db = new Database(databasePath(root))
+  try {
+    for (const [path, name] of rows) db.run("INSERT INTO pinned_files(path,canonical,name) VALUES(?,?,?)", [path, path.toLowerCase(), name])
+  } finally { db.close() }
+}
+
+test("folders are the single source: legacy folder rows migrate, missing rows stay, and migration is idempotent", () => {
+  const file = join(project, "kept.txt")
+  writeFileSync(file, "")
+  const gone = join(project, "gone.txt")
+  seedLegacy([[project, "Legacy alias"], [file, "kept.txt"], [gone, "gone.txt"]])
+  const loaded = load()
+  expect(loaded.folders).toEqual([{ id: 1, name: "Legacy alias", path: project }])
+  expect(loaded.pins.map(pin => pin.key)).toEqual(["folder:1", "file:3", "file:2"])
+  expect(load()).toEqual(loaded)
+  const db = new Database(databasePath(root))
+  try { expect(db.query("SELECT path FROM pinned_files ORDER BY id").all()).toEqual([{ path: file }, { path: gone }]) } finally { db.close() }
+})
+
+test("a pinned_files row whose canonical already exists in folders merges into the folder", () => {
+  const favorite = send({op:"folder",path:project,name:"Favorite name"})
+  seedLegacy([[project, "Duplicate"]])
+  const after = load()
+  expect(after.folders).toEqual(favorite.folders)
+  expect(after.pins).toHaveLength(1)
+})
+
+test("pins report keys and note counts, unpin moves notes to Global, rename updates the folder", () => {
+  const pinned = send({op:"pin-files",paths:[project]})
+  expect(pinned.savedKey).toBe("folder:" + pinned.saved)
+  expect(pinned.folders).toHaveLength(1)
+  send({op:"note",folder:pinned.saved,body:"Attached",color:0})
+  expect(load().pins[0]).toMatchObject({ key: "folder:" + pinned.saved, kind: "folder", noteCount: 1 })
+  expect(send({op:"rename-pin",target:"folder:" + pinned.saved,name:"  Renamed  "}).pins[0].name).toBe("Renamed")
+  expect(send({op:"rename-pin",target:String(pinned.saved),name:"Bare"}).folders[0].name).toBe("Bare")
+  expect(() => send({op:"rename-pin",target:"folder:999",name:"x"})).toThrow("not found")
+  expect(() => send({op:"rename-pin",target:"folder:" + pinned.saved,name:"  "})).toThrow()
+  expect(() => send({op:"rename-pin",target:"file:1",name:"x"})).toThrow()
+  const removed = send({op:"unpin",target:"folder:" + pinned.saved})
+  expect(removed.pins).toEqual([])
+  expect(removed.folders).toEqual([])
+  expect(removed.notes[0]).toMatchObject({ body: "Attached", folder_id: null })
+  expect(() => send({op:"unpin",target:"nope"})).toThrow("Invalid pin ID")
+})
+
 
 test("legacy beta backups restore before the pins migration", () => {
   send({op:"note",folder:null,body:"Legacy note",color:1})

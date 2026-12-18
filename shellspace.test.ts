@@ -520,3 +520,25 @@ test("a mouse selection survives expansion, recoloring and shrinking", () => iso
     expect(send({op:"load"}).notes[0]).toMatchObject({color:1,body:"foo_<i>bar_</i>baz"})
   } finally {await t.dispose()}
 }),15000)
+
+test("external rename and unpin of the selected folder refresh without crashing", () => isolated(async tmp => {
+  const send = (data:object) => request(data,tmp)
+  const id = send({op:"pin-files",paths:[tmp]}).saved!
+  const t = await createTestRenderer({width:80,height:24})
+  try {
+    const app = mount(t.renderer,send)
+    app.act("folder",id)
+    send({op:"rename-pin",target:"folder:" + id,name:"Renamed outside"})
+    app.refreshFavorites(() => readFavorites(tmp))
+    await t.flush()
+    expect(app.state.folders[0]?.name).toBe("Renamed outside")
+    expect(app.state.folderId).toBe(id)
+    send({op:"note",folder:id,body:"Kept",color:0})
+    send({op:"unpin",target:"folder:" + id})
+    app.refreshFavorites(() => readFavorites(tmp))
+    await t.flush()
+    expect(app.state.folders).toEqual([])
+    expect(app.state.folderId).toBeNull()
+    expect(app.state.notes[0]?.body).toBe("Kept")
+  } finally { await t.dispose() }
+}), 15000)

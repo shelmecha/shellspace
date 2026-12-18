@@ -49,15 +49,26 @@ Use these commands with `Shellspace.exe` in PowerShell. Results are JSON.
 | --- | --- |
 | `--pins-list` | List all pins, including missing items |
 | `--pins-add <path...>` | Pin one or more existing files or folders. Folders are also added to Favorites. |
-| `--pins-remove <id>` | Remove a pin by its numeric ID |
+| `--pins-remove <target>` | Unpin `folder:<id>`, `file:<id>` or a bare file ID. Notes in an unpinned folder move to Global. |
+| `--pins-rename <target> <name>` | Rename a pinned folder (`folder:<id>`) |
 | `--reveal <path>` | Open a folder or reveal a selected file in File Explorer |
 | `--copy-path <path>` | Copy the path as text |
 
+Pins return `key` (`folder:<id>` or `file:<id>`), `kind` and `noteCount`. Folders are one list shared by Favorites, Herdr, Explorer and the CLI. Files are listed separately.
+
+Short commands print plain text:
+
+| Command | Effect |
+| --- | --- |
+| `shellspace pin <path...>` | Pin folders and files |
+| `shellspace ls` | List folders (with note counts) and files; missing items show `[Missing]` |
+| `shellspace unpin <target>` | Unpin by `folder:<id>`, `file:<id>`, path or ID (an ID used by both a folder and a file is rejected as ambiguous) |
+
 Quote paths that contain spaces. To use a separate profile, put `--data-root <dir>` before the command or set `SHELLSPACE_DATA_ROOT`. The executable creates its `Shellspace` data subdirectory there.
 
-From a source checkout, `./herdr/install.ps1` adds the optional Shellspace pane to Herdr Desktop. Use **+ Pin** for files and **Pin folder** for a folder.
+From a source checkout, `./herdr/install.ps1` adds the optional Shellspace pane to Herdr Desktop. Use **+ Pin** to pin a folder or file.
 
-From the same checkout, run `npm run build` and `npm run build:explorer` before `./explorer/install.ps1` to add the optional Windows 11 **Save to Shellspace** context menu. Right-click a file, folder or folder background. If modern registration is unavailable, the command appears under **Show more options**. Run `./explorer/uninstall.ps1` to remove the menus. Unpinning a folder leaves its Favorites entry and notes in place.
+From the same checkout, run `npm run build` and `npm run build:explorer` before `./explorer/install.ps1` to add the optional Windows 11 **Save to Shellspace** context menu. Right-click a file, folder or folder background. If modern registration is unavailable, the command appears under **Show more options**. Run `./explorer/uninstall.ps1` to remove the menus. Unpinning a folder also removes it from Favorites; its notes move to Global.
 
 ## Backup and recovery
 

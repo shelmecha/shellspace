@@ -6,6 +6,9 @@ import { formatNote } from "./formatting"
 import { request, browse, ConflictError, readFavorites } from "./backend"
 import { copyBoard } from "./recovery"
 import { version } from "./package.json"
+import { realpathSync } from "node:fs"
+import { homedir } from "node:os"
+import { resolve } from "node:path"
 
 export function mount(renderer: CliRenderer, send: (action: object) => Omit<ReturnType<typeof request>, "pins"> = request) {
   let snapshot = send({ op: "load" })
@@ -310,6 +313,65 @@ export function mount(renderer: CliRenderer, send: (action: object) => Omit<Retu
   return {state, act, refreshFavorites}
 }
 
+type Pin = ReturnType<typeof request>["pins"][number]
+const describe = (pin: Pin) => [pin.key, pin.name, pin.path, ...(pin.noteCount ? [pin.noteCount + " note" + (pin.noteCount === 1 ? "" : "s")] : []),
+  ...(pin.exists ? [] : ["[Missing]"])].join("  ")
+
+function friendly(command: string, args: string[], root?: string) {
+  const send = (action: object) => request(action, root)
+  if (command === "ls") {
+    if (args.length) throw new Error("Invalid arguments. Run Shellspace --help.")
+    const { pins } = send({ op: "load" })
+    if (!pins.length) return console.log("Nothing pinned. Use: shellspace pin PATH")
+    const section = (title: string, kind: string) => {
+      const rows = pins.filter(pin => pin.kind === kind)
+      if (rows.length) console.log([title, ...rows.map(pin => "  " + describe(pin))].join("\n"))
+    }
+    section("Folders", "folder")
+    section("Files", "file")
+    return
+  }
+  if (!args.length) throw new Error("Invalid arguments. Run Shellspace --help.")
+  if (command === "pin") {
+    let failed = false
+    for (const path of args) {
+      try {
+        const { pins, savedKey } = send({ op: "pin-files", paths: [path] })
+        const pin = pins.find(p => p.key === savedKey)
+        console.log("Pinned " + (pin ? pin.kind + " " + describe(pin) : path))
+      } catch (e) {
+        failed = true
+        console.error("Shellspace: " + path + ": " + (e as Error).message)
+      }
+    }
+    if (failed) process.exitCode = 1
+    return
+  }
+  if (args.length !== 1) throw new Error("Invalid arguments. Run Shellspace --help.")
+  const target = args[0].trim()
+  if (!target) throw new Error("Invalid arguments. Run Shellspace --help.")
+  const { pins } = send({ op: "load" })
+  let match: Pin[]
+  if (/^(folder|file):\d+$/.test(target)) match = pins.filter(pin => pin.key === target)
+  else if (/^\d+$/.test(target)) match = pins.filter(pin => String(pin.id) === target)
+  else {
+    const raw = target.replace(/^["']([\s\S]*)["']$/, "$1").trim()
+    if (!raw) throw new Error("Invalid arguments. Run Shellspace --help.")
+    const canonical = (value: string) => {
+      const resolved = resolve(value.replace(/^~(?=[\\/]|$)/, () => homedir()))
+      try { return realpathSync.native(resolved).toLowerCase() } catch { return resolved.toLowerCase() }
+    }
+    const path = canonical(raw)
+    match = pins.filter(pin => canonical(pin.path) === path)
+  }
+  if (!match.length) throw new Error("Nothing pinned matches " + target + ". Run shellspace ls.")
+  if (match.length > 1) throw new Error(target + " is ambiguous: use " + match.map(pin => pin.key).join(" or ") + ".")
+  const [pin] = match
+  send({ op: "unpin", target: pin.key })
+  console.log("Unpinned " + pin.key + "  " + pin.name +
+    (pin.noteCount ? ". Its " + pin.noteCount + " sticky note" + (pin.noteCount === 1 ? "" : "s") + " moved to Global." : ""))
+}
+
 async function run(args: string[]) {
   let root: string | undefined
   if (args[0] === "--data-root") {
@@ -318,19 +380,20 @@ async function run(args: string[]) {
     args = args.slice(2)
   }
   const [command, file] = args
-  if (["--pins-list", "--pins-add", "--pins-remove", "--reveal", "--copy-path"].includes(command)) {
+  if (["pin", "ls", "unpin"].includes(command)) return friendly(command, args.slice(1), root)
+  if (["--pins-list", "--pins-add", "--pins-remove", "--pins-rename", "--reveal", "--copy-path"].includes(command)) {
     try {
       let result: object
       const send = (action: object) => request(action, root)
       if (command === "--pins-add") {
-        const { pins, saved } = send({ op: "pin-files", paths: args.slice(1) })
-        result = { pins, saved }
+        const { pins, saved, savedKey } = send({ op: "pin-files", paths: args.slice(1) })
+        result = { pins, saved, savedKey }
       } else if (command === "--pins-list" && args.length === 1) {
         result = { pins: send({ op: "load" }).pins }
       } else if (command === "--pins-remove" && args.length === 2) {
-        const id = Number(file)
-        if (!/^\d+$/.test(file) || !Number.isSafeInteger(id) || id < 1) throw new Error("Invalid pin ID.")
-        result = { pins: send({ op: "unpin-file", id }).pins }
+        result = { pins: send({ op: "unpin", target: file }).pins }
+      } else if (command === "--pins-rename" && args.length === 3) {
+        result = { pins: send({ op: "rename-pin", target: file, name: args[2] }).pins }
       } else if ((command === "--reveal" || command === "--copy-path") && args.length === 2 && file) {
         send({ op: command === "--reveal" ? "reveal-file" : "copy-path", path: file })
         result = {}
@@ -345,6 +408,9 @@ async function run(args: string[]) {
   if (command === "--help" || command === "-h") {
     return console.log([
       "Shellspace " + version + "  |  Windows x64",
+      "shellspace pin PATH...      Pin folders (synced with Favorites) and files.",
+      "shellspace ls               List pinned folders and files.",
+      "shellspace unpin TARGET     Unpin by folder:ID, file:ID, path or ID.",
       "F favorite   N note   Tab switch   Enter open/edit   F5 refresh   Q quit",
       "Click a note to type. Ctrl+E expands it. Ctrl+S saves. Esc cancels.",
       "Shellspace --backup FILE     Save a snapshot to a new file.",

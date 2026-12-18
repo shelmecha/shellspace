@@ -8,8 +8,11 @@ export { browse } from "./windows"
 
 type Folder = BoardState["folders"][number]
 type Note = BoardState["notes"][number] & { folder_id: number | null }
-export type PinnedFile = { id: number; name: string; path: string; exists: boolean; kind: "file" | "folder" }
-type Snapshot = { folders: Folder[], notes: Note[], pins: PinnedFile[], saved: number | null }
+export type PinnedFile = {
+  id: number; key: string; name: string; path: string; exists: boolean; kind: "file" | "folder"; noteCount: number
+}
+type Snapshot = { folders: Folder[], notes: Note[], pins: PinnedFile[], saved: number | null, savedKey?: string }
+type Out = { key?: string }
 type ExternalAction = { op: "open", path: string } | { op: "reveal-file", path: string } | { op: "copy-path", path: string }
 type Action =
   | { op: "load" }
@@ -17,6 +20,8 @@ type Action =
   | { op: "pin-file", path: string, name?: string }
   | { op: "pin-files", paths: string[] }
   | { op: "unpin-file", id: number }
+  | { op: "unpin", target: string }
+  | { op: "rename-pin", target: string, name: string }
   | { op: "folder", path: string, name?: string, prior?: Folder }
   | { op: "remove-folder", prior: Folder }
   | { op: "note", folder: number | null, body: string, color: number, prior?: Note, size?: { width: number, height: number } }
@@ -43,6 +48,24 @@ const schema = `
     canonical TEXT UNIQUE NOT NULL, name TEXT NOT NULL
   );
 `
+// Folders live only in `folders`; `pinned_files` holds files. Legacy folder rows move over idempotently.
+function migratePins(db: Database) {
+  const rows = db.query<{ id: number, path: string, canonical: string, name: string }, []>(
+    "SELECT id,path,canonical,name FROM pinned_files").all()
+  const moving = rows.filter(row => {
+    let dir = false
+    try { dir = isDirectory(row.path) } catch { /* Missing paths stay put unless already a folder. */ }
+    return dir || db.query("SELECT 1 FROM folders WHERE canonical=?").get(row.canonical)
+  })
+  if (!moving.length) return
+  db.transaction(() => {
+    for (const row of moving) {
+      db.run("INSERT INTO folders(path,canonical,name) VALUES(?,?,?) ON CONFLICT(canonical) DO NOTHING",
+        [row.path, row.canonical, row.name])
+      db.run("DELETE FROM pinned_files WHERE id=?", [row.id])
+    }
+  }).immediate()
+}
 const folders = "SELECT id,name,path FROM folders"
 const notes = "SELECT id,body,color,folder_id,width,height FROM notes LEFT JOIN note_sizes ON note_sizes.note_id = notes.id"
 const changed = "Changed in another window. Cancel and refresh with F5."
@@ -92,11 +115,11 @@ function saveSize(db: Database, id: number, {width, height}: {width: number, hei
   return id
 }
 
-function savePins(db: Database, data: Extract<Action, {op:"pin-file" | "pin-files"}>): number {
+function savePins(db: Database, data: Extract<Action, {op:"pin-file" | "pin-files"}>, out: Out): number {
   const single = data.op === "pin-file"
   let saved: number | undefined
   for (const picked of single ? [data.path] : data.paths) {
-    const raw = picked.trim().replace(/^(["'])([\s\S]*)\1$/, "$2")
+    const raw = picked.trim().replace(/^(["'"])([\s\S]*)\1$/, "$2")
     const path = resolve(raw.replace(/^~(?=[\\/]|$)/, () => homedir()))
     let canonical: string
     let directory: boolean
@@ -106,22 +129,29 @@ function savePins(db: Database, data: Extract<Action, {op:"pin-file" | "pin-file
       if (!directory && !isFile(path)) continue
       canonical = realpathSync.native(path).toLowerCase()
     } catch { continue }
-    const prior = db.query<{ id: number }, [string]>("SELECT id FROM pinned_files WHERE canonical=?").get(canonical)
+    const table = directory ? "folders" : "pinned_files"
+    const prior = db.query<{ id: number }, [string]>(`SELECT id FROM ${table} WHERE canonical=?`).get(canonical)
     const name = (single && data.name?.trim()) || basename(path) || path
     if (prior) {
       if (single && !directory) throw new Error("This file is already pinned.")
       saved = prior.id
     } else {
-      saved = Number(db.run("INSERT INTO pinned_files(path,canonical,name) VALUES(?,?,?)", [path,canonical,name]).lastInsertRowid)
+      saved = Number(db.run(`INSERT INTO ${table}(path,canonical,name) VALUES(?,?,?)`, [path,canonical,name]).lastInsertRowid)
     }
-    if (directory) db.run("INSERT INTO folders(path,canonical,name) VALUES(?,?,?) ON CONFLICT(canonical) DO NOTHING",
-      [path, canonical, name])
+    out.key = (directory ? "folder:" : "file:") + saved
   }
   if (saved === undefined) throw new Error("Choose an existing file or folder.")
   return saved
 }
 
-function mutate(db: Database, data: Exclude<Action, {op:"load"} | ExternalAction>): number | null {
+function pinTarget(target: string): { table: "folders" | "pinned_files", id: number } {
+  const match = /^(?:(folder|file):)?(\d+)$/.exec(target.trim())
+  const id = Number(match?.[2])
+  if (!match || !Number.isSafeInteger(id) || id < 1) throw new Error("Invalid pin ID.")
+  return { table: match[1] === "folder" ? "folders" : "pinned_files", id }
+}
+
+function mutate(db: Database, data: Exclude<Action, {op:"load"} | ExternalAction>, out: Out): number | null {
   // Compare the complete original row under the write lock, including size and board.
   if ("prior" in data && data.prior) {
     const query = data.op.endsWith("folder") ? folders : notes
@@ -131,10 +161,26 @@ function mutate(db: Database, data: Exclude<Action, {op:"load"} | ExternalAction
   }
   switch (data.op) {
     case "pin-file":
-    case "pin-files": return savePins(db, data)
+    case "pin-files": return savePins(db, data, out)
     case "unpin-file":
       db.run("DELETE FROM pinned_files WHERE id=?", [data.id])
       return null
+    case "unpin": {
+      const { table, id } = pinTarget(data.target)
+      db.run(`DELETE FROM ${table} WHERE id=?`, [id])
+      return null
+    }
+    case "rename-pin": {
+      const target = data.target.trim()
+      if (/^file:/.test(target)) throw new Error("Only folders can be renamed.")
+      const { id } = pinTarget(/^\d+$/.test(target) ? "folder:" + target : target)
+      const name = data.name.trim()
+      if (!name) throw new Error("Enter a name.")
+      if (!db.query("SELECT 1 FROM folders WHERE id=?").get(id)) throw new Error("Folder not found.")
+      db.run("UPDATE folders SET name=? WHERE id=?", [name, id])
+      out.key = "folder:" + id
+      return id
+    }
     case "folder": return saveFolder(db, data)
     case "remove-folder":
       db.run("DELETE FROM folders WHERE id=?", [data.prior.id])
@@ -176,18 +222,26 @@ export function request(input: object, testRoot?: string): Snapshot {
   try {
     db.exec("PRAGMA busy_timeout=1000; PRAGMA foreign_keys=ON; PRAGMA trusted_schema=OFF;")
     db.exec(schema)
+    migratePins(db)
+    const out: Out = {}
     const run = db.transaction(() => ({
-      saved: data.op === "load" ? null : mutate(db, data),
+      saved: data.op === "load" ? null : mutate(db, data, out),
       folders: db.query<Folder, []>(folders + " ORDER BY id").all(),
       notes: db.query<Note, []>(notes + " ORDER BY id DESC").all(),
-      pins: db.query<Omit<PinnedFile, "exists" | "kind">, []>("SELECT id,name,path FROM pinned_files ORDER BY id DESC").all(),
+      pins: [
+        ...db.query<Omit<PinnedFile, "exists" | "kind" | "key">, []>(
+          "SELECT f.id,f.name,f.path,COUNT(notes.id) AS noteCount FROM folders f " +
+          "LEFT JOIN notes ON notes.folder_id=f.id GROUP BY f.id ORDER BY f.id DESC").all().map(p => ({ ...p, kind: "folder" as const })),
+        ...db.query<Omit<PinnedFile, "exists" | "kind" | "key">, []>(
+          "SELECT id,name,path,0 AS noteCount FROM pinned_files ORDER BY id DESC").all().map(p => ({ ...p, kind: "file" as const })),
+      ],
     }))
     const snapshot = data.op === "load" ? run.deferred() : run.immediate()
-    return { ...snapshot, pins: snapshot.pins.map(pin => {
+    return { ...snapshot, ...(out.key ? { savedKey: out.key } : {}), pins: snapshot.pins.map(pin => {
       let stat: ReturnType<typeof statSync> | undefined
       try { stat = statSync(pin.path, { throwIfNoEntry: false }) } catch { /* Unreachable paths remain pinned. */ }
-      if (stat?.isDirectory()) return { ...pin, exists: true, kind: "folder" }
-      return { ...pin, exists: stat?.isFile() === true, kind: "file" }
+      const exists = pin.kind === "folder" ? stat?.isDirectory() === true : stat?.isFile() === true
+      return { ...pin, key: pin.kind + ":" + pin.id, exists }
     }) }
   } catch (e) {
     if ((e as { code?: string }).code === "SQLITE_BUSY") throw new Error("Board busy. Try again shortly.")

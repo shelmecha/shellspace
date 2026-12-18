@@ -61,7 +61,7 @@ Click a sticky and type right where you clicked. Format text on the bottom row o
 
 ## File and folder pins in Herdr Desktop
 
-Run `./herdr/install.ps1` from this checkout to add the Shellspace sticky-note button to Herdr Desktop's left sidebar footer beside **Settings**, opening a docked Shellspace pane on the left side. The pane keeps one list across spaces. Use **+ Pin** to select files or the **Pin folder** icon to choose a folder. Open a pinned folder, reveal a pinned file in File Explorer, copy its path or unpin it. Missing items stay listed until you unpin them. Pinned folders also appear in Shellspace Favorites.
+Run `./herdr/install.ps1` from this checkout to add the Shellspace sticky-note button to Herdr Desktop's left sidebar footer beside **Settings**, opening a docked Shellspace pane on the left side. The pane keeps one list across spaces. Use **+ Pin** to pin a folder or file. Open a pinned folder, reveal a pinned file in File Explorer, copy its path or unpin it. Missing items stay listed until you unpin them. Pinned folders and Favorites are the same list. Unpinning a folder moves its notes to Global. The CLI offers `shellspace pin`, `ls` and `unpin`.
 
 The installer uses `dist/Shellspace.exe` when built. Otherwise the pane uses Node.js 22.5+ with its built-in SQLite module. See the [offline guide](docs/guide.md#pinned-files-and-folders) for the headless commands.
 

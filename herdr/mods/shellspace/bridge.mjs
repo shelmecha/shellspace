@@ -4,7 +4,7 @@ import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const flags = { list: "--pins-list", add: "--pins-add", remove: "--pins-remove", reveal: "--reveal" };
+const flags = { list: "--pins-list", add: "--pins-add", remove: "--pins-remove", rename: "--pins-rename", reveal: "--reveal" };
 let rawArgs = process.argv.slice(2);
 let explicitRoot;
 if (rawArgs[0] === "--data-root") {
@@ -78,10 +78,8 @@ function reveal(path) {
 }
 
 function pinFiles(db, paths) {
-  const find = db.prepare("SELECT id FROM pinned_files WHERE canonical=?");
-  const insert = db.prepare("INSERT INTO pinned_files(path,canonical,name) VALUES(?,?,?)");
-  const favorite = db.prepare("INSERT INTO folders(path,canonical,name) VALUES(?,?,?) ON CONFLICT(canonical) DO NOTHING");
-  let saved;
+  const insert = { folders: db.prepare("INSERT INTO folders(path,canonical,name) VALUES(?,?,?)"), pinned_files: db.prepare("INSERT INTO pinned_files(path,canonical,name) VALUES(?,?,?)") };
+  let saved, savedKey;
   for (const picked of paths) {
     const raw = picked.trim().replace(/^(["'])([\s\S]*)\1$/, "$2");
     if (!raw) continue;
@@ -91,19 +89,39 @@ function pinFiles(db, paths) {
     if (!directory && !stat?.isFile()) continue;
     let canonical;
     try { canonical = realpathSync.native(path).toLowerCase(); } catch { continue; }
-    const name = basename(path) || path;
-    saved = find.get(canonical)?.id ?? Number(insert.run(path, canonical, name).lastInsertRowid);
-    if (directory) favorite.run(path, canonical, name);
+    const table = directory ? "folders" : "pinned_files";
+    saved = db.prepare(`SELECT id FROM ${table} WHERE canonical=?`).get(canonical)?.id
+      ?? Number(insert[table].run(path, canonical, basename(path) || path).lastInsertRowid);
+    savedKey = (directory ? "folder:" : "file:") + saved;
   }
   if (saved === undefined) throw new Error("Choose an existing file or folder.");
-  return saved;
+  return { saved, savedKey };
+}
+
+// Folders live only in `folders`; legacy folder rows in `pinned_files` move over idempotently.
+function migratePins(db) {
+  const moving = db.prepare("SELECT id,path,canonical,name FROM pinned_files").all().filter(row =>
+    pathStat(row.path)?.isDirectory() || db.prepare("SELECT 1 FROM folders WHERE canonical=?").get(row.canonical));
+  if (!moving.length) return;
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    for (const row of moving) {
+      db.prepare("INSERT INTO folders(path,canonical,name) VALUES(?,?,?) ON CONFLICT(canonical) DO NOTHING").run(row.path, row.canonical, row.name);
+      db.prepare("DELETE FROM pinned_files WHERE id=?").run(row.id);
+    }
+    db.exec("COMMIT");
+  } catch (error) { db.exec("ROLLBACK"); throw error; }
+}
+
+function pinTarget(target, bareFolder) {
+  const match = /^(?:(folder|file):)?(\d+)$/.exec(String(target).trim());
+  const id = Number(match?.[2]);
+  if (!match || !Number.isSafeInteger(id) || id < 1) throw new Error("Invalid pin ID.");
+  return { table: (match[1] ?? (bareFolder ? "folder" : "file")) === "folder" ? "folders" : "pinned_files", id, explicit: match[1] };
 }
 
 async function fallback() {
   if (command === "reveal") return reveal(args[0]);
-  const id = Number(args[0]);
-  if (command === "remove" && (!/^\d+$/.test(args[0]) || !Number.isSafeInteger(id) || id < 1))
-    throw new Error("Invalid pin ID.");
   const root = explicitRoot || process.env.SHELLSPACE_DATA_ROOT || process.env.LOCALAPPDATA;
   if (!root || !isAbsolute(root)) throw new Error("Shellspace needs a local AppData folder.");
   const file = join(root, "Shellspace", "shellspace.sqlite3");
@@ -132,12 +150,27 @@ async function fallback() {
         canonical TEXT UNIQUE NOT NULL, name TEXT NOT NULL
       );
     `);
+    migratePins(db);
     db.exec(command === "list" ? "BEGIN" : "BEGIN IMMEDIATE");
-    let rows, saved;
+    let rows, saved, savedKey;
     try {
-      if (command === "add") saved = pinFiles(db, args);
-      if (command === "remove") db.prepare("DELETE FROM pinned_files WHERE id=?").run(id);
-      rows = db.prepare("SELECT id,name,path FROM pinned_files ORDER BY id DESC").all();
+      if (command === "add") ({ saved, savedKey } = pinFiles(db, args));
+      if (command === "remove") {
+        const { table, id } = pinTarget(args[0]);
+        db.prepare(`DELETE FROM ${table} WHERE id=?`).run(id);
+      }
+      if (command === "rename") {
+        const { id, explicit } = pinTarget(args[0], true);
+        const name = args[1].trim();
+        if (explicit === "file") throw new Error("Only folders can be renamed.");
+        if (!name) throw new Error("Enter a name.");
+        if (!db.prepare("SELECT 1 FROM folders WHERE id=?").get(id)) throw new Error("Folder not found.");
+        db.prepare("UPDATE folders SET name=? WHERE id=?").run(name, id);
+      }
+      rows = [
+        ...db.prepare("SELECT f.id,f.name,f.path,COUNT(notes.id) AS noteCount FROM folders f LEFT JOIN notes ON notes.folder_id=f.id GROUP BY f.id ORDER BY f.id DESC").all().map(row => ({ ...row, kind: "folder" })),
+        ...db.prepare("SELECT id,name,path,0 AS noteCount FROM pinned_files ORDER BY id DESC").all().map(row => ({ ...row, kind: "file" })),
+      ];
       db.exec("COMMIT");
     } catch (error) {
       db.exec("ROLLBACK");
@@ -145,10 +178,10 @@ async function fallback() {
     }
     const pins = rows.map(row => {
       const stat = pathStat(row.path);
-      if (stat?.isDirectory()) return { ...row, exists: true, kind: "folder" };
-      return { ...row, exists: stat?.isFile() === true, kind: "file" };
+      const exists = row.kind === "folder" ? stat?.isDirectory() === true : stat?.isFile() === true;
+      return { id: Number(row.id), key: row.kind + ":" + row.id, name: row.name, path: row.path, exists, kind: row.kind, noteCount: Number(row.noteCount) };
     });
-    return { ok: true, pins, saved };
+    return { ok: true, pins, ...(command === "add" ? { saved, savedKey } : {}) };
   } finally { db.close(); }
 }
 
@@ -156,7 +189,7 @@ try {
   if (explicitRoot !== undefined && (!explicitRoot.trim() || explicitRoot.startsWith("--")))
     throw new Error("Invalid Shellspace data root.");
   if (!Object.hasOwn(flags, command) || (command === "list" && args.length) ||
-      ((command === "remove" || command === "reveal") && args.length !== 1))
+      ((command === "remove" || command === "reveal") && args.length !== 1) || (command === "rename" && args.length !== 2))
     throw new Error("Invalid Shellspace command.");
   if (existsSync(exe)) {
     const prefix = explicitRoot ? ["--data-root", explicitRoot] : [];
