@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.2.0-beta.1] - 2026-12-19
+
+- Move the Shellspace button beside Search or run in Herdr Desktop. The floating pins window remembers its position without resizing the terminal.
+- Create a local Herdr space from a pinned folder with the circled plus beside its name.
+- Add independent copy-on-highlight and right-click paste options for sticky notes under F6 in the Windows app.
+
 ## [0.1.0-beta.2] - 2026-12-18
 
 Local release candidate on `main` (not yet published to GitHub Releases).

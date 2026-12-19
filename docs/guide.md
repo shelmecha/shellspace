@@ -18,6 +18,8 @@ Click a sticky to type in place. Click **X** to save and close the editor. Click
 
 Select text and click **B**, **I**, **U** or **S** on the sticky to apply bold, italic, underline or strikethrough. The formatting marks stay visible so the text and cursor stay aligned. The paper color applies to the whole note.
 
+Press **F6** on the board for sticky note clipboard options. **Copy on highlight** copies selected text. **Paste on right-click** inserts text at the caret or replaces selected text while editing a note. Both start off. Press **Ctrl+S** to remember your choices for this profile. If the terminal intercepts right-clicks, its own mouse behavior takes precedence.
+
 ## Controls
 
 | Action | Key or gesture |
@@ -28,6 +30,7 @@ Select text and click **B**, **I**, **U** or **S** on the sticky to apply bold, 
 | Add a note | N |
 | Edit a note | Click the sticky, press M, or press Enter in Notes |
 | Enlarge or shrink the editor | Expand or Ctrl+E, then Shrink to return |
+| Sticky note clipboard options | F6 on the board |
 | Add or remove a bullet | Put the cursor on a line and click the list button |
 | Delete a note | D |
 | Resize a note | Drag its bottom-right corner. While editing, the size saves with the text. Otherwise, release to save. |
@@ -66,7 +69,7 @@ Short commands print plain text:
 
 Quote paths that contain spaces. To use a separate profile, put `--data-root <dir>` before the command or set `SHELLSPACE_DATA_ROOT`. The executable creates its `Shellspace` data subdirectory there.
 
-From a source checkout, `./herdr/install.ps1` adds the optional Shellspace pane to Herdr Desktop. Use **+ Pin** to pin a folder or file.
+From a source checkout, `./herdr/install.ps1` adds the sticky-note button beside **Search or run** in Herdr Desktop. Click it to open a movable window. Use **+ Pin** to pin a folder or file. Click the **circled plus** beside a pinned folder to create a local Herdr space there. Missing folders have a disabled button. Files have no space button.
 
 From the same checkout, run `npm run build` and `npm run build:explorer` before `./explorer/install.ps1` to add the optional Windows 11 **Save to Shellspace** context menu. Right-click a file, folder or folder background. If modern registration is unavailable, the command appears under **Show more options**. Run `./explorer/uninstall.ps1` to remove the menus. Unpinning a folder also removes it from Favorites; its notes move to Global.
 

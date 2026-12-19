@@ -29,43 +29,7 @@ export function patchLayoutObject(layout) {
   }
   promoteSideMod(layout);
 
-  const existingIndex = layout.children.findIndex(child => child?.id === "shellspace-dock");
-  const existing = existingIndex >= 0 ? layout.children[existingIndex] : null;
-  const dock = {
-    id: "shellspace-dock",
-    type: "column",
-    children: [
-      {
-        id: "shellspace-top",
-        type: "block",
-        content: { mod: "shellspace", props: { part: "top", dockId: "shellspace-dock" } },
-        size: { px: 46 },
-        window_drag: true,
-      },
-      {
-        id: "shellspace-body",
-        type: "row",
-        children: [
-          {
-            id: "shellspace",
-            type: "block",
-            content: { mod: "shellspace", props: { bare: true, dockId: "shellspace-dock" } },
-            border: { width: 1, color: "border" },
-            radius: 11,
-          },
-          { id: "shellspace-right", type: "column", children: [], size: { px: 8 } },
-        ],
-        resizable: false,
-      },
-      { id: "shellspace-bottom", type: "row", children: [], size: { px: 8 } },
-    ],
-    size: existing?.size ?? { px: 300 },
-    min: existing?.min ?? 220,
-    hidden: existing?.hidden ?? true,
-    resizable: existing?.resizable ?? false,
-  };
-  if (existingIndex === -1) layout.children.splice(sidebarIndex + 1, 0, dock);
-  else layout.children[existingIndex] = dock;
+  layout.children = layout.children.filter(child => child?.id !== "shellspace-dock");
 
   // Migrate away any earlier right-hand #panel-body shellspace stack entry.
   const panel = find(layout, "panel");
@@ -85,7 +49,18 @@ function replace(source, pattern, substitute, label = "sheet-side") {
 }
 
 export function patchSheetSideSource(source) {
-  if (source.includes('id("sheet-shellspace")') && source.includes('"shellspace-dock"')) return source;
+  if (source.includes('Button.new("sheet-shellspace")') && source.includes('key: "shellspace"')) return source;
+
+  // The first installer added a footer button to the user's customized sidebar.
+  // Remove only that generated block and keep the surrounding settings controls.
+  if (source.includes('id("sheet-shellspace")') && source.includes('"shellspace-dock"')) {
+    source = replace(source,
+      /^[ \t]*const shellspaceDock = findNode\(layout\(\), "shellspace-dock"\);\r?\n[\s\S]*?^[ \t]*\.child\(svg\("mods\/shellspace\/sticky-note\.svg"\)\.size\(15\)\.flex_none\(\)\);\r?\n/m,
+      "");
+    source = replace(source,
+      /\.child\(shellspace \? h_flex\(\)\.gap\(3\)\.flex_none\(\)\.items_center\(\)\.child\(shellspace\)\.child\(settings\) : settings\);/,
+      ".child(settings);");
+  }
 
   source = replace(source, /import\s*\{([^}]+)\}\s*from\s*"gpui-kit";/, (match, imports) => {
     const names = imports.split(",").map(s => s.trim()).filter(Boolean);
@@ -100,26 +75,56 @@ export function patchSheetSideSource(source) {
 
   source = replace(
     source,
-    /^([ \t]*)(const settings = this\.button\(t, "sheet-settings",[^\r\n]+(?:\r?\n[ \t]*\.relative\(\)[^\r\n]+)?);/m,
-    (_, indent, settingsDecl) => [
-      `${indent}${settingsDecl};`,
-      `${indent}const shellspaceDock = findNode(layout(), "shellspace-dock");`,
-      `${indent}const shellspaceOn = Boolean(shellspaceDock && !shellspaceDock.hidden);`,
-      `${indent}const shellspace = shellspaceDock && h_flex().id("sheet-shellspace").size(26).flex_none()`,
-      `${indent}  .items_center().justify_center().rounded(7).role("button").accessibility_label("Shellspace")`,
-      `${indent}  .text_color(t.dim).hover(s => s.bg(t.hover).text_color(t.foreground)).cursor_pointer().tooltip("Shellspace")`,
-      `${indent}  .when(shellspaceOn, el => el.bg(t.selected).text_color(t.accent ?? t.foreground))`,
+    /import\s*\{([^}]+)\}\s*from\s*"gpui-base";/,
+    (match, imports) => {
+      const names = imports.split(",").map(s => s.trim()).filter(Boolean);
+      return names.includes("Button") ? match : `import { ${[...names, "Button"].join(", ")} } from "gpui-base";`;
+    },
+  );
+
+  source = replace(
+    source,
+    /^([ \t]*)\/\/ The window buttons take this row's left side,[^\r\n]+/m,
+    (comment, indent) => [
+      `${indent}const shellspace = Button.new("sheet-shellspace").size(24).flex_none().flex()`,
+      `${indent}  .items_center().justify_center().rounded(5).role("button").accessibility_label("Shellspace")`,
+      `${indent}  .text_color(t.muted).hover(s => s.bg(t.hover).text_color(t.foreground)).cursor_pointer()`,
+      `${indent}  .focus(s => s.bg(t.selected)).tab_stop(true).tooltip("Shellspace")`,
       `${indent}  .on_mouse_down("left", (_e, cx) => cx.stop_propagation())`,
-      `${indent}  .on_click(() => run("layout.toggle", { id: shellspaceDock.id }))`,
-      `${indent}  .child(svg("mods/shellspace/sticky-note.svg").size(15).flex_none());`,
+      `${indent}  .on_click((_e, cx) => {`,
+      `${indent}    cx.stop_propagation();`,
+      `${indent}    if (!checking()) openOverlay({ mod: "shellspace", kind: "window", key: "shellspace", width: 400, height: 440 });`,
+      `${indent}  })`,
+      `${indent}  .child(svg("mods/shellspace/sticky-note.svg").size(14).flex_none());`,
+      "",
+      comment,
     ].join("\n"),
   );
 
-  return replace(
-    source,
-    /\.child\(settings\);/,
-    ".child(shellspace ? h_flex().gap(3).flex_none().items_center().child(shellspace).child(settings) : settings);",
-  );
+  const customRow = /return row((?:\.child\(this\.(?:gepaReviewButton|flagTurnButton)\(\)\))*)\.child\(toggle\);/;
+  const toolbar = source.match(customRow);
+  if (toolbar) {
+    // Each optional tool occupies 24 px plus the row's 3 px gap.
+    const extra = ((toolbar[1].match(/\.child\(/g) ?? []).length - 1) * 27;
+    source = replace(source, /const search = optimizer && width < 220/,
+      "const search = width < (optimizer ? " + (242 + extra) + " : " + (215 + extra) + ")");
+    source = replace(source, /this\.search\(t, mac, optimizer && width < 310 \? 0 : width\)/,
+      "this.search(t, mac, width < (optimizer ? " + (338 + extra) + " : " + (308 + extra) +
+      ") ? 0 : width, width < (optimizer ? " + (260 + extra) + " : " + (230 + extra) + "))");
+    if (extra > 0) {
+      source = replace(source, /row\.pl\(10\)\.gap\(3\)\.child\(search\)/,
+        "row.pl(width < 184 ? 2 : 10).gap(width < 184 ? 0 : 3).child(search)");
+    }
+    source = replace(source, customRow, "return row$1.child(shellspace).child(toggle);");
+  } else {
+    source = replace(source, /(if \(hasLights\) return [^\r\n]+)\.child\(toggle\);/,
+      "$1.child(shellspace).child(toggle);");
+    source = replace(source, /\.child\(this\.search\(t, mac, width\)\)\.child\(toggle\);/,
+      ".child(this.search(t, mac, width < 238 ? 0 : width, width < 202)).child(shellspace).child(toggle);");
+  }
+  source = replace(source, /search\(t, mac, width\) \{/, "search(t, mac, width, hideLogo = false) {");
+  return replace(source, /\.child\(image\("frame\/welcome\/herdr\.png"\)\.size\(16\)\.rounded\(4\)\.flex_none\(\)\)/,
+    '.when(!hideLogo, el => el.child(image("frame/welcome/herdr.png").size(16).rounded(4).flex_none()))');
 }
 
 export function unpatchSheetTabsSource(source) {

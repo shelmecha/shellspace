@@ -47,6 +47,8 @@ The **Global board** is your starting point. Use it for reminders that belong ev
 
 Click a sticky and type right where you clicked. Format text on the bottom row or pick a paper color from **…**. Click **X** to save and close the editor. Clicking away or choosing **✓** also saves. **Esc** discards the draft. **Ctrl+E** toggles between the sticky and a larger editor. You can also click **Expand** or **Shrink**.
 
+Press **F6** on the board to configure **Copy on highlight** and **Paste on right-click**. Turn on either or both and press **Ctrl+S**. Both start off. While editing a note, right-click to insert clipboard text at the caret or replace selected text. Your terminal must pass mouse clicks to Shellspace.
+
 ## Keyboard and mouse
 
 | Action | Shortcut |
@@ -56,14 +58,17 @@ Click a sticky and type right where you clicked. Format text on the bottom row o
 | Add, edit or remove a favorite | <kbd>F</kbd> · <kbd>E</kbd> · <kbd>R</kbd> |
 | Add, edit or delete a note | <kbd>N</kbd> · <kbd>M</kbd> or <kbd>Enter</kbd> in Notes · <kbd>D</kbd> |
 | Enlarge a note while editing | Click Expand or press <kbd>Ctrl</kbd> + <kbd>E</kbd> |
+| Sticky note clipboard options | <kbd>F6</kbd> on the board |
 | Save or confirm · cancel | <kbd>Ctrl</kbd> + <kbd>S</kbd> · <kbd>Esc</kbd> |
 | Refresh · quit the board | <kbd>F5</kbd> · <kbd>Q</kbd> |
 
 ## File and folder pins in Herdr Desktop
 
-Run `./herdr/install.ps1` from this checkout to add the Shellspace sticky-note button to Herdr Desktop's left sidebar footer beside **Settings**, opening a docked Shellspace pane on the left side. The pane keeps one list across spaces. Use **+ Pin** to pin a folder or file. Open a pinned folder, reveal a pinned file in File Explorer, copy its path or unpin it. Missing items stay listed until you unpin them. Pinned folders and Favorites are the same list. Unpinning a folder moves its notes to Global. The CLI offers `shellspace pin`, `ls` and `unpin`.
+Run `./herdr/install.ps1` from this checkout to add the sticky-note button beside **Search or run** in Herdr Desktop. Click it to open Shellspace and drag the title bar to move the window inside Herdr.
 
-The installer uses `dist/Shellspace.exe` when built. Otherwise the pane uses Node.js 22.5+ with its built-in SQLite module. See the [offline guide](docs/guide.md#pinned-files-and-folders) for the headless commands.
+The floating window keeps one list across spaces. Use **+ Pin** to pin a folder or file. Click the **circled plus** on a pinned folder to create a new local Herdr space in that folder. You can also open a folder or reveal a file in File Explorer, copy its path or unpin it. Missing items stay listed until you unpin them. Pinned folders and Favorites are the same list. Unpinning a folder moves its notes to Global. The CLI offers `shellspace pin`, `ls` and `unpin`.
+
+The installer uses `dist/Shellspace.exe` when built. Otherwise the window uses Node.js 22.5+ with its built-in SQLite module. See the [offline guide](docs/guide.md#pinned-files-and-folders) for the headless commands.
 
 ### Save from File Explorer (unreleased)
 

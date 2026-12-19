@@ -9,8 +9,10 @@ import { version } from "./package.json"
 import { realpathSync } from "node:fs"
 import { homedir } from "node:os"
 import { resolve } from "node:path"
+import { copyHighlight, noteClipboard, type NoteClipboard } from "./note-clipboard"
 
-export function mount(renderer: CliRenderer, send: (action: object) => Omit<ReturnType<typeof request>, "pins"> = request) {
+export function mount(renderer: CliRenderer, send: (action: object) => Omit<ReturnType<typeof request>, "pins"> = request,
+  clipboard?: NoteClipboard) {
   let snapshot = send({ op: "load" })
   let view: BoxRenderable | undefined
   let modal: BoxRenderable | undefined
@@ -36,7 +38,7 @@ export function mount(renderer: CliRenderer, send: (action: object) => Omit<Retu
     const editor = draft?.editor
     if (editor && !editor.isDestroyed) editor.parent?.remove(editor)
     view?.destroyRecursively()
-    view = board(renderer, state, act, draft)
+    view = board(renderer, state, act, draft, clipboard)
     renderer.root.add(view)
   }
 
@@ -103,6 +105,7 @@ export function mount(renderer: CliRenderer, send: (action: object) => Omit<Retu
 
   function expandNote() {
     if (!draft) return
+    if (draft.error?.startsWith("Clipboard ")) draft.setError?.("")
     captureDraft()
     const {prior, body, color, cursor, conflict} = draft
     edit({kind:"note", title:prior ? "Edit note" : "New note", body, color, cursor, conflict}, "note", prior)
@@ -142,7 +145,7 @@ export function mount(renderer: CliRenderer, send: (action: object) => Omit<Retu
       draft.conflict = result.conflict
       draft.error = result.conflict
       draw()
-    } : undefined, data.kind === "note" ? draft?.editor : undefined)
+    } : undefined, data.kind === "note" ? draft?.editor : undefined, clipboard)
     renderer.root.add(modal)
   }
 
@@ -216,6 +219,20 @@ export function mount(renderer: CliRenderer, send: (action: object) => Omit<Retu
     // The status line and page anchor determine the card rectangle under the pointer.
     if (key !== "inline" && key !== "m") state.message = ""
     switch (key) {
+      case "f6": {
+        if (!clipboard) return
+        modal = form(renderer, {
+          kind: "clipboard", title: "Sticky note clipboard", clipboardOptions: { ...clipboard.options },
+        }, result => {
+          try {
+            clipboard.persist(result.clipboardOptions!)
+            clipboard.options = result.clipboardOptions!
+            close()
+          } catch { return "Could not save clipboard settings. Try again." }
+        }, close, browse)
+        renderer.root.add(modal)
+        return
+      }
       case "q": renderer.destroy(); return
       case "folder":
         state.folderId = id || null
@@ -277,13 +294,19 @@ export function mount(renderer: CliRenderer, send: (action: object) => Omit<Retu
     draw()
   }
 
+  renderer.on("selection", selection => {
+    const editor = draft?.editor
+    if (editor && selection.selectedRenderables.includes(editor)) {
+      copyHighlight(clipboard, editor)
+    }
+  })
   renderer.keyInput.on("keypress", key => {
     if (modal || key.eventType === "release") return
     if (draft) {
       const command = key.name === "escape" ? "cancel"
         : key.ctrl && key.name === "s" ? "save"
         : key.ctrl && key.name === "g" ? "copy"
-        : key.ctrl && key.name === "e" ? "expand" : null
+        : key.ctrl && !key.shift && key.name === "e" ? "expand" : null
       if (!command) return
       key.preventDefault()
       key.stopPropagation()
@@ -413,6 +436,7 @@ async function run(args: string[]) {
       "shellspace unpin TARGET     Unpin by folder:ID, file:ID, path or ID.",
       "F favorite   N note   Tab switch   Enter open/edit   F5 refresh   Q quit",
       "Click a note to type. Ctrl+E expands it. Ctrl+S saves. Esc cancels.",
+      "F6 Clipboard: configure copy on highlight or paste on right-click.",
       "Shellspace --backup FILE     Save a snapshot to a new file.",
       "Shellspace --restore FILE    Restore into an empty profile. Close Shellspace first.",
     ].join("\n"))
@@ -425,7 +449,7 @@ async function run(args: string[]) {
   if (!process.stdin.isTTY || !process.stdout.isTTY) throw new Error("Open Shellspace in an interactive terminal.")
   const renderer = await createCliRenderer({useMouse:true, enableMouseMovement:true, consoleMode:"disabled", exitOnCtrlC:false})
   try {
-    const app = mount(renderer, action => request(action, root))
+    const app = mount(renderer, action => request(action, root), noteClipboard(root))
     const poll = setInterval(() => app.refreshFavorites(() => readFavorites(root)), 1100)
     try { await renderer.closed }
     finally { clearInterval(poll) }

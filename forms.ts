@@ -14,9 +14,10 @@ import {
 } from "@opentui/core";
 import { paper, paperInk, paperShade } from "./paper";
 import { bindNoteFormatting } from "./formatting";
+import { bindClipboardFeedback, copyKeyboardHighlight, rightClickPaste, type ClipboardOptions, type NoteClipboard } from "./note-clipboard";
 
 export type FormData = {
-  kind: "folder" | "note" | "confirm";
+  kind: "folder" | "note" | "confirm" | "clipboard";
   title: string;
   path?: string;
   name?: string;
@@ -25,6 +26,7 @@ export type FormData = {
   cursor?: number;
   conflict?: string;
   message?: string;
+  clipboardOptions?: ClipboardOptions;
 };
 
 const surface = "#161616";
@@ -69,6 +71,7 @@ export function form(
   browse: (path: string) => Promise<string | null>,
   shrink?: (draft: FormData) => void,
   retained?: TextareaRenderable,
+  clipboard?: NoteClipboard,
 ): BoxRenderable {
   const isNote = data.kind === "note";
   let color = paper[data.color ?? 0] ? (data.color ?? 0) : 0;
@@ -80,7 +83,7 @@ export function form(
     onMouse: (event) => event.stopPropagation(),
   });
   const panel = new BoxRenderable(ctx, {
-    width: "94%", maxWidth: 76, maxHeight: "100%",
+    width: "94%", maxWidth: data.kind === "clipboard" ? 52 : 76, maxHeight: "100%",
     height: isNote ? "100%" : "auto",
     ...(isNote ? {} : { border: true, borderColor: outline }),
     backgroundColor: isNote ? paper[color].color : surface,
@@ -144,7 +147,7 @@ export function form(
     if (key.name === "escape") {
       consume();
       cancel();
-    } else if (key.ctrl && key.name === "e" && editor && shrink) {
+    } else if (key.ctrl && !key.shift && key.name === "e" && editor && shrink) {
       consume();
       shrink(readDraft());
     } else if (key.ctrl && key.name === "g" && editor && conflict) {
@@ -303,7 +306,17 @@ export function form(
     }
   }
 
-  if (data.kind === "folder") {
+  if (data.kind === "clipboard" && data.clipboardOptions) {
+    const options = data.clipboardOptions;
+    for (const [key, title] of [["copy", "Copy on highlight"], ["paste", "Paste on right-click"]] as const) {
+      const label = () => title + (options[key] ? "   On" : "   Off");
+      const toggle = button(row(), label(), { flexGrow: 1 }, () => {
+        options[key] = !options[key];
+        toggle.content = label();
+      });
+    }
+    panel.add(feedback);
+  } else if (data.kind === "folder") {
     folderForm();
   } else if (isNote) {
     const slot = new BoxRenderable(ctx, { flexGrow: 1, flexShrink: 1, minHeight: 3 });
@@ -320,8 +333,17 @@ export function form(
     noteEditor.parent?.remove(noteEditor);
     noteEditor.left = noteEditor.top = 0;
     noteEditor.width = noteEditor.height = "100%";
-    noteEditor.onKeyDown = key => keys(key);
-    noteEditor.onMouseDown = event => { if (event.button === 0) noteEditor.focus(); };
+    bindClipboardFeedback(noteEditor, message => {
+      if (!feedback.plainText || feedback.plainText.startsWith("Clipboard ")) feedback.content = message;
+    });
+    noteEditor.onKeyDown = key => {
+      keys(key);
+      copyKeyboardHighlight(clipboard, key, noteEditor);
+    };
+    noteEditor.onMouseDown = event => {
+      if (event.button === 0) noteEditor.focus();
+      rightClickPaste(clipboard, event, noteEditor);
+    };
     slot.add(noteEditor);
     controls.push(noteEditor);
     panel.add(feedback);

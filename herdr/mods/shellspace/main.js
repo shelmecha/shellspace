@@ -29,9 +29,9 @@ function findNode(node, id) {
   return null;
 }
 
-function button(id, label) {
+function button(id, label, tip = label) {
   return h_flex().id(id).size(24).flex_none().items_center().justify_center().rounded(5)
-    .accessibility_label(label).tooltip(label).on_mouse_down("left", stop);
+    .accessibility_label(label).tooltip(tip).on_mouse_down("left", stop);
 }
 
 function unpinMessage(row) {
@@ -546,6 +546,7 @@ export default class Shellspace extends View {
     const menuOpen = isFolder && this.contextMenuKey === key;
     const confirming = this.confirmUnpinKey === key;
     const hover = (s) => s.bg(t.raised).text_color(t.foreground);
+    const newSpaceLabel = "New Herdr space in this folder";
     const rowEl = h_flex().id("pin-row-" + key).w_full().min_w(0).pl(8).pr(2).py(6).gap(8).rounded(6)
       .items_center().when(menuOpen || confirming, (el) => el.bg(t.hover))
       .when(!menuOpen && !confirming, (el) => el.hover((s) => s.bg(t.hover)))
@@ -562,6 +563,13 @@ export default class Shellspace extends View {
             .child(div().flex_none().text_color(t.dim).child("·"))
             .child(div().min_w(0).truncate().text_color(t.dim).child(row.hint))))
       .child(h_flex().flex_none().items_center().gap(2)
+        .when(isFolder, (actions) => actions.child(button("pin-new-space-" + key, newSpaceLabel,
+          row.exists ? newSpaceLabel : `${newSpaceLabel} (folder is missing)`)
+          .text_color(row.exists ? t.muted : t.dim)
+          .when(row.exists, (el) => el.cursor_pointer().hover(hover)
+            .on_click(() => run("space.new", { folder: row.path, machine: "" })))
+          .when(!row.exists, (el) => el.opacity(0.4))
+          .child(icon("circle-plus").size(15))))
         .child(button("pin-copy-" + key, copied ? "Copied path" : "Copy path")
           .text_color(copied ? (t.working ?? t.accent) : t.muted).cursor_pointer()
           .when(!copied, (el) => el.hover(hover)).on_click((_e, cx) => this.copy(row, cx))

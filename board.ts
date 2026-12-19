@@ -9,6 +9,7 @@ import {
 } from "@opentui/core";
 import { paper, paperInk, paperShade } from "./paper";
 import { bindNoteFormatting, styledNote } from "./formatting";
+import { bindClipboardFeedback, copyHighlight, copyKeyboardHighlight, rightClickPaste, type NoteClipboard } from "./note-clipboard";
 
 export type BoardState = {
   folders: { id: number; name: string; path: string }[];
@@ -168,6 +169,7 @@ export function board(
   state: BoardState,
   act: (action: string, id?: number, width?: number, height?: number, dragStart?: InlineNote["dragStart"]) => void,
   inline?: InlineNote,
+  clipboard?: NoteClipboard,
 ): BoxRenderable {
   const { width, height } = ctx;
   let resizing = false;
@@ -288,6 +290,7 @@ export function board(
     folderFocus ? palette.muted : palette.focus,
     { height: titleRows, bold: !folderFocus });
   button("+ Note  N", width - 12, 3, "n", true, true);
+  if (clipboard && !inline) button("F6 Clipboard", width - 13, 2, "f6");
 
   function folderRow(name: string, id: number, y: number, rows: number, selected: boolean) {
     const active = selected && folderFocus;
@@ -538,9 +541,13 @@ export function board(
         editor.visible = true;
         editor.left = 2;
         editor.top = 1;
-        editor.onKeyDown = undefined;
+        bindClipboardFeedback(editor, message => {
+          if (!draft.error || draft.error.startsWith("Clipboard ")) draft.setError?.(message);
+        });
+        editor.onKeyDown = key => copyKeyboardHighlight(clipboard, key, editor);
         editor.onMouseDown = event => {
           if (event.button === 0) editor.focus();
+          rightClickPaste(clipboard, event, editor);
           menu(false);
           event.stopPropagation();
         };
@@ -571,6 +578,7 @@ export function board(
             const ay = Math.max(0, Math.min(editor.height - 1, start?.y ?? y));
             editor.editorView.setLocalSelection(ax, ay, x, y, editor.selectionBg, editor.selectionFg, true);
             if (ax === x && ay === y) editor.editorView.resetLocalSelection();
+            else copyHighlight(clipboard, editor);
             draft.dragStart = undefined;
             draft.point = undefined;
           } else if (!retained && draft.cursor !== undefined) {
