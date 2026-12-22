@@ -34,7 +34,8 @@ function findNode(node, id) {
   return null;
 }
 
-// The same frosted grain as the Linear drawers. Herdr cannot blur what is behind a mod.
+// Fine frosted grain over the see-through theme color. Herdr cannot blur what is behind a mod.
+// The drawer has no shadow: it would show through the glass and turn it grey.
 // Herdr clips children to a rectangle, so each quarter starts at its own rounded corner.
 function grain(width, radius) {
   const columns = Math.max(1, Math.ceil(width / 512));
@@ -880,7 +881,7 @@ export default class Shellspace extends View {
     const compactHeader = this.width < 245;
     const error = this.actionError || this.listError;
     const radius = drawer ? herdrRadius(checking() ? null : layout(), checking() ? {} : layoutOptions()) : 0;
-    const content = v_flex().id("shellspace").size_full().min_h(0).overflow_hidden().bg(drawer ? /** @type {`#${string}`} */ (t.background.slice(0, 7) + "eb") : t.background).text_color(t.foreground).text_size(13)
+    const content = v_flex().id("shellspace").size_full().min_h(0).overflow_hidden().bg(drawer ? /** @type {`#${string}`} */ (t.background.slice(0, 7) + "e6") : t.background).text_color(t.foreground).text_size(13)
       .on_size_change(({ width }, cx) => {
         if (width > 0 && (width !== this.width || (drawer && !this.drawerIn))) {
           this.width = width;
@@ -890,7 +891,7 @@ export default class Shellspace extends View {
       })
       .when(!bare && !drawer, (el) => el.rounded(10).border_1().border_color(t.border))
       .when(Boolean(drawer), (el) => el.relative().rounded(radius)
-        .border_1().border_color(t.border).shadow_lg().child(grain(drawer, Math.max(0, radius - 1))))
+        .border_1().border_color(t.border).child(grain(drawer, Math.max(0, radius - 1))))
       .child(h_flex().h(bare ? 32 : 40).flex_none().pl(14).pr(8).gap(compactHeader ? 4 : 6).items_center()
         .when(bare, (el) => el.text_size(12.5))
         .child(icon("sticky-note").size(14).flex_none().text_color(t.muted))

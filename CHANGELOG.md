@@ -1,5 +1,9 @@
 # Changelog
 
+## [Unreleased]
+
+- Make the Herdr drawer lighter and more see-through, with finer grain and no shadow. Its color follows the Herdr theme.
+
 ## [0.2.0-beta.1] - 2026-12-22
 
 - Open Shellspace from the `+` beside Spaces in Herdr Desktop. Pins slide open in a left drawer without resizing the terminal. Click outside it or press Esc to close it.
