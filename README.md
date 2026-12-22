@@ -5,7 +5,7 @@ Pick a project, see what you left there, and open PowerShell in the right direct
 
 <p align="center">
   <a href="https://shelmecha.github.io/shellspace/"><strong>Try it in your browser</strong></a> &nbsp;·&nbsp;
-  <a href="https://github.com/shelmecha/shellspace/releases/download/v0.1.0-beta.1/Shellspace-0.1.0-beta.1-windows-x64.zip"><strong>Download for Windows x64</strong></a> &nbsp;·&nbsp;
+  <a href="https://github.com/shelmecha/shellspace/releases/download/v0.2.0-beta.1/Shellspace-0.2.0-beta.1-windows-x64.zip"><strong>Download for Windows x64</strong></a> &nbsp;·&nbsp;
   <a href="#quick-start">Quick start</a> &nbsp;·&nbsp;
   <a href="#keyboard-and-mouse">Controls</a> &nbsp;·&nbsp;
   <a href="docs/guide.md">Backup &amp; recovery</a> &nbsp;·&nbsp;
@@ -22,7 +22,7 @@ Browser notes stay on this device in this browser profile. Clearing site data or
 
 ## Quick start
 
-**[Download the Windows x64 ZIP](https://github.com/shelmecha/shellspace/releases/download/v0.1.0-beta.1/Shellspace-0.1.0-beta.1-windows-x64.zip)** · [SHA-256](https://github.com/shelmecha/shellspace/releases/download/v0.1.0-beta.1/Shellspace-0.1.0-beta.1-windows-x64.zip.sha256) · [Release notes](https://github.com/shelmecha/shellspace/releases/tag/v0.1.0-beta.1)
+**[Download the Windows x64 ZIP](https://github.com/shelmecha/shellspace/releases/download/v0.2.0-beta.1/Shellspace-0.2.0-beta.1-windows-x64.zip)** · [SHA-256](https://github.com/shelmecha/shellspace/releases/download/v0.2.0-beta.1/Shellspace-0.2.0-beta.1-windows-x64.zip.sha256) · [Release notes](https://github.com/shelmecha/shellspace/releases/tag/v0.2.0-beta.1)
 
 This portable beta is unsigned. Verify the checksum, extract the ZIP and run **Shellspace.exe** in a terminal at least 60 columns wide and 20 rows tall. The app includes its runtime. See [beta terms](BETA-TERMS.md) for permitted use.
 
@@ -64,13 +64,13 @@ Press **F6** on the board to configure **Copy on highlight** and **Paste on righ
 
 ## File and folder pins in Herdr Desktop
 
-Run `./herdr/install.ps1` from this checkout to add the sticky-note button beside **Search or run** in Herdr Desktop. Click it to open Shellspace and drag the title bar to move the window inside Herdr.
+Run `./herdr/install.ps1` from this checkout to wire the `+` button beside **Spaces** in Herdr Desktop to open Shellspace (removing any earlier footer or top-toolbar sticky-note button). Click it to slide Shellspace open as a drawer on the left. Click anywhere outside the drawer, or press `Esc`, to close it. Choose **New space** at the top to create a space without picking a pin. It starts in the current terminal's folder, or your home folder if no terminal is open. The drawer then closes. `Ctrl+Shift+N` and the tab bar `+` menu also create one.
 
-The floating window keeps one list across spaces. Use **+ Pin** to pin a folder or file. Click the **circled plus** on a pinned folder to create a new local Herdr space in that folder. You can also open a folder or reveal a file in File Explorer, copy its path or unpin it. Missing items stay listed until you unpin them. Pinned folders and Favorites are the same list. Unpinning a folder moves its notes to Global. The CLI offers `shellspace pin`, `ls` and `unpin`.
+The drawer keeps one list across spaces. Use **+ Pin** to pin a folder or file. Choose **Type a path…** there to type or paste a full path instead of browsing. Click the **circled plus** on a pinned folder to create a new local Herdr space in that folder. You can also open a folder or reveal a file in File Explorer, copy its path or unpin it. Drag a row to reorder the list. Click a folder's icon to choose its color, or its name to rename it. Right-click for the other actions. Order and colors apply in Herdr only. The drawer's corners follow the corners in your Herdr layout. Missing items stay listed until you unpin them. Pinned folders and Favorites are the same list. Unpinning a folder moves its notes to Global. The CLI offers `shellspace pin`, `ls` and `unpin`.
 
 The installer uses `dist/Shellspace.exe` when built. Otherwise the window uses Node.js 22.5+ with its built-in SQLite module. See the [offline guide](docs/guide.md#pinned-files-and-folders) for the headless commands.
 
-### Save from File Explorer (unreleased)
+### Save from File Explorer (build from source)
 
 On Windows 11, build from this checkout with `npm run build` and `npm run build:explorer`, then run `./explorer/install.ps1`. Right-click a file, folder or folder background and choose **Save to Shellspace**. Use **Show more options** if Windows cannot register the modern menu, or use `-SkipAppx` to skip modern registration. Run `./explorer/uninstall.ps1` to remove the menus, or add `-Clean` to remove the installed binaries and assets. The native build uses Visual Studio C++ Build Tools and the Windows SDK. [Microsoft Explorer context menu documentation](https://learn.microsoft.com/en-us/windows/apps/desktop/modernize/integrate-packaged-app-with-file-explorer)
 

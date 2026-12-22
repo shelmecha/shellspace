@@ -2,11 +2,15 @@ import { expect, test } from "bun:test"
 import {
   computePinRows,
   isFolderPinned,
+  lookKey,
+  movePin,
   normalizePinPath,
+  parseLook,
   parsePinsCache,
   pinKey,
   resolveActiveSpaceFolder,
   serializePinsCache,
+  sortPins, typedPath,
 } from "./mods/shellspace/pins.js"
 
 const pin = (
@@ -209,3 +213,23 @@ test("headless main.ts CLI and Node bridge share SQLite pins and report errors c
     rmSync(dir, { recursive: true, force: true })
   }
 }, 20000)
+
+test("keeps the dragged order and colours by path, with new pins on top", () => {
+  const a = pin(1, "C:\\A", "A", true, "folder"), b = pin(2, "C:\\B", "B", true, "folder"), c = pin(3, "C:\\C", "C", true, "folder")
+  const keys = [a, b, c].map(lookKey)
+  expect(movePin(keys, keys[2], keys[0])).toEqual([keys[2], keys[0], keys[1]])
+  expect(movePin(keys, keys[0], keys[2])).toEqual([keys[1], keys[2], keys[0]])
+  expect(movePin(keys, "gone", keys[0])).toEqual(keys)
+  expect(sortPins([a, b, c], [keys[2], keys[0]])).toEqual([b, c, a])
+  expect(sortPins([a, b, c], [])).toEqual([a, b, c])
+  expect(lookKey({ ...a, id: 9, name: "Renamed", path: "c:/a/" })).toBe(keys[0])
+  expect(parseLook({ order: ["x", 1], colors: { x: "blue", y: "toString" } })).toEqual({ order: ["x"], colors: { x: "blue" } })
+  expect(parseLook("broken")).toEqual({ order: [], colors: {} })
+  expect(parseLook(null)).toEqual({ order: [], colors: {} })
+})
+
+test("typed paths must be full paths and may be quoted", () => {
+  expect(typedPath('  "C:\\Studio & Design" ')).toBe("C:\\Studio & Design")
+  for (const path of ["D:/work", "~", "~\\Documents", "\\\\server\\share"]) expect(typedPath(path)).toBe(path)
+  for (const path of ["", "//Windows", "\\\\server\\", "Documents", "C:", "\\folder", "--data-root", "%USERPROFILE%"]) expect(typedPath(path)).toBeNull()
+})

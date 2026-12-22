@@ -41,6 +41,11 @@ export default class SheetSide extends View {
     if (narrow) return h_flex().child(settings.w(22));
     return h_flex().child(machines).child(settings);
   }
+  spaceList(t, narrow, mac, width) {
+    return v_flex()
+      .child(this.heading(t, narrow ? "" : "Spaces")
+        .child(this.button(t, "sheet-new-space", "plus", "New space", () => run("space.new"))));
+  }
 }
 `
 
@@ -52,11 +57,12 @@ const editorSide = freshSide.replace('import { h_flex }', 'import { Button, h_fl
       const search = optimizer && width < 220
         ? h_flex().child(searchIcon)
         : this.search(t, mac, optimizer && width < 310 ? 0 : width);
-      row.child(search);
+      row.pl(10).gap(3).child(search);
     }
     return row.child(this.gepaReviewButton()).child(toggle);`)
 
-const legacySide = editorSide
+const legacyFooterSide = editorSide
+  .replace('import { View, div, image }', 'import { View, div, image, svg }')
   .replace("    if (narrow) return h_flex().child(settings.w(22));", `    const shellspaceDock = findNode(layout(), "shellspace-dock");
     const shellspaceOn = Boolean(shellspaceDock && !shellspaceDock.hidden);
     const shellspace = shellspaceDock && h_flex().id("sheet-shellspace").size(26).flex_none()
@@ -66,22 +72,48 @@ const legacySide = editorSide
     if (narrow) return h_flex().child(settings.w(22));`)
   .replace(".child(machines).child(settings);", ".child(machines).child(shellspace ? h_flex().gap(3).flex_none().items_center().child(shellspace).child(settings) : settings);")
 
-for (const [name, source] of [["fresh", freshSide], ["editor", editorSide], ["legacy", legacySide]]) {
-  test("mounts the floating window launcher once in the " + name + " sidebar header", () => {
+const legacyTopBarSide = editorSide
+  .replace('import { View, div, image }', 'import { View, div, image, svg }')
+  .replace('search(t, mac, width) {', 'search(t, mac, width, hideLogo = false) {')
+  .replace('.child(image("frame/welcome/herdr.png").size(16).rounded(4).flex_none())', '.when(!hideLogo, el => el.child(image("frame/welcome/herdr.png").size(16).rounded(4).flex_none()))')
+  .replace("    // The window buttons", `    const shellspace = Button.new("sheet-shellspace").size(24).flex_none().flex()
+      .items_center().justify_center().rounded(5).role("button").accessibility_label("Shellspace")
+      .on_click((_e, cx) => {
+        cx.stop_propagation();
+        if (!checking()) openOverlay({ mod: "shellspace", kind: "window", key: "shellspace", width: 400, height: 440 });
+      })
+      .child(svg("mods/shellspace/sticky-note.svg").size(14).flex_none());
+
+    // The window buttons`)
+  .replace("optimizer && width < 220", "width < (optimizer ? 242 : 215)")
+  .replace("optimizer && width < 310 ? 0 : width", "width < (optimizer ? 338 : 308) ? 0 : width, width < (optimizer ? 260 : 230)")
+  .replace(".child(this.gepaReviewButton()).child(toggle);", ".child(this.gepaReviewButton()).child(shellspace).child(toggle);")
+
+for (const [name, source] of [["fresh", freshSide], ["editor", editorSide], ["legacy footer", legacyFooterSide], ["legacy top bar", legacyTopBarSide]]) {
+  test("wires Spaces + to Shellspace and drops top/footer buttons for " + name + " sidebar", () => {
     const patched = patchSheetSideSource(source.replaceAll("\n", "\r\n"))
     expect(patchSheetSideSource(patched)).toBe(patched)
-    expect(patched).toContain('import { View, div, image, svg } from "gpui-kit";')
+    expect(patched).toContain('import { View, div, image } from "gpui-kit";')
     expect(patched).toContain('mod: "sheet-side-editor"')
-    expect(patched).toContain('Button.new("sheet-shellspace").size(24)')
-    expect(patched).toContain('.text_color(t.muted)')
-    expect(patched).toContain('kind: "window", key: "shellspace", width: 400, height: 440')
-    expect(patched).toContain('.child(shellspace).child(toggle)')
-    expect(patched).toContain('if (narrow) return rail.child(toggle);')
-    expect(patched).toContain('.when(!hideLogo,')
+    expect(patched).toContain('"sheet-spaces-shellspace", "plus", "Shellspace"')
+    const drawer = 'openOverlay({ mod: "shellspace", kind: "window", key: "shellspace-drawer", frame: "none", at: { x: 0, y: 0 }, width: Math.max(336, width) + 24, height: 1, props: { drawer: Math.max(336, width) } });'
+    expect(patched).toContain(drawer)
+    expect(patched).not.toContain('key: "shellspace",')
+    const floating = patched.replace(drawer, 'openOverlay({ mod: "shellspace", kind: "window", key: "shellspace", width: 400, height: 440 });')
+    expect(patchSheetSideSource(floating)).toBe(patched)
+    expect(patchSheetSideSource(patched.replaceAll("336", "320").replace(" + 24", ""))).toBe(patched)
+    expect(patched).not.toContain('sheet-new-space')
+    expect(patched).not.toContain('sheet-shellspace')
+    expect(patched).not.toContain('sticky-note.svg')
     expect(patched).not.toContain('shellspace-dock')
+    expect(patched).not.toContain('hideLogo')
     expect(patched).toContain('.child(settings.w(22));')
     expect(patched).toContain('.child(machines).child(settings);')
-    if (name !== "fresh") expect(patched).toContain('.child(this.gepaReviewButton()).child(shellspace).child(toggle)')
+    if (name !== "fresh") {
+      expect(patched).toContain('optimizer && width < 220')
+      expect(patched).toContain('optimizer && width < 310 ? 0 : width')
+      expect(patched).toContain('.child(this.gepaReviewButton()).child(toggle)')
+    }
   })
 }
 
@@ -133,12 +165,14 @@ test("unpatches legacy top-bar Shellspace button cleanly from sheet-tabs-editor"
   expect(unpatchSheetTabsSource(cleanTabs)).toBe(cleanTabs)
 })
 
-test("preserves the extra Flag turn shortcut and keeps a compact search action", () => {
-  const flagged = editorSide.replace(".child(this.gepaReviewButton())", ".child(this.gepaReviewButton()).child(this.flagTurnButton())")
-    .replace("row.child(search)", "row.pl(10).gap(3).child(search)")
+test("preserves the extra Flag turn shortcut when migrating a legacy top-bar install", () => {
+  const flagged = legacyTopBarSide
+    .replace(".child(this.gepaReviewButton()).child(shellspace)", ".child(this.gepaReviewButton()).child(this.flagTurnButton()).child(shellspace)")
+    .replace("row.pl(10).gap(3).child(search)", "row.pl(width < 184 ? 2 : 10).gap(width < 184 ? 0 : 3).child(search)")
   const patched = patchSheetSideSource(flagged)
-  expect(patched).toContain(".child(this.gepaReviewButton()).child(this.flagTurnButton()).child(shellspace).child(toggle)")
-  expect(patched).toContain("width < 184 ? 0 : 3")
+  expect(patched).toContain(".child(this.gepaReviewButton()).child(this.flagTurnButton()).child(toggle)")
+  expect(patched).toContain("row.pl(10).gap(3).child(search)")
+  expect(patched).not.toContain("sheet-shellspace")
   expect(patchSheetSideSource(patched)).toBe(patched)
 })
 

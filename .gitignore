@@ -11,3 +11,4 @@ dist/
 /legacy/
 /docs/decisions.md
 /docs/expert-review.md
+herdr/mods/*/jsconfig.json

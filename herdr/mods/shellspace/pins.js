@@ -130,3 +130,41 @@ export function computePinRows(pins, homeDir = "") {
     if (!expanded) return rows.map(({ value, hints, depth }) => ({ ...value, hint: hints[depth] }));
   }
 }
+
+// Herdr-only order and colours. Keyed by path, so they survive a rename or a new pin of the same folder.
+export const pinColors = {
+  red: "#d9534a", orange: "#cc7317", yellow: "#a8860f", green: "#3f9558",
+  blue: "#3b7fd1", purple: "#8465d4", pink: "#cc5490",
+};
+
+export function lookKey(pin) {
+  return `${pin.kind === "folder" ? "folder" : "file"}:${normalizePinPath(pin.path)}`;
+}
+
+export function parseLook(value) {
+  const order = Array.isArray(value?.order) ? value.order.filter(key => typeof key === "string") : [];
+  const colors = Object.fromEntries(Object.entries(value?.colors ?? {}).filter(([, color]) => Object.hasOwn(pinColors, color)));
+  return { order, colors };
+}
+
+// New pins stay on top, as in Shellspace itself. The rest follow the dragged order.
+export function sortPins(pins, order) {
+  const place = new Map(order.map((key, index) => [key, index]));
+  return [...pins].sort((a, b) => (place.get(lookKey(a)) ?? -1) - (place.get(lookKey(b)) ?? -1));
+}
+
+// Moves one pin to where another one is, and returns the whole new order.
+export function movePin(keys, from, to) {
+  const start = keys.indexOf(from);
+  const end = keys.indexOf(to);
+  if (start < 0 || end < 0) return keys;
+  const next = keys.filter(key => key !== from);
+  next.splice(end, 0, from);
+  return next;
+}
+
+// A typed or pasted full path without its quotes, or null when it is not a full path.
+export function typedPath(text) {
+  const path = text.trim().replace(/^(["'])(.*)\1$/, "$2").trim();
+  return /^([a-z]:[\\/]|[\\/]{2}[^\\/]+[\\/]+[^\\/]|~([\\/]|$))/i.test(path) ? path : null;
+}

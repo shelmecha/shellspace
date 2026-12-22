@@ -6,7 +6,7 @@ Keep favorite folders on the left and sticky notes on the right. Open PowerShell
 
 Extract the ZIP and open **Shellspace.exe** in a terminal at least 60 columns wide and 20 rows tall. The executable includes the app runtime. You can move it anywhere on this PC. This beta is unsigned.
 
-See BETA-TERMS.md for personal and work use, third-party rights and rebuilding the app. Share the [release page](https://github.com/shelmecha/shellspace/releases/tag/v0.1.0-beta.1) instead of redistributing the ZIP.
+See BETA-TERMS.md for personal and work use, third-party rights and rebuilding the app. Share the [release page](https://github.com/shelmecha/shellspace/releases/tag/v0.2.0-beta.1) instead of redistributing the ZIP.
 
 1. Press **F**. Paste a folder path or choose **Browse**. Add a label if you like. Press **Ctrl+S**.
 2. Press **N** and type on the new sticky. Open **…** to pick a paper color. Press **Ctrl+S** to save.
@@ -69,7 +69,7 @@ Short commands print plain text:
 
 Quote paths that contain spaces. To use a separate profile, put `--data-root <dir>` before the command or set `SHELLSPACE_DATA_ROOT`. The executable creates its `Shellspace` data subdirectory there.
 
-From a source checkout, `./herdr/install.ps1` adds the sticky-note button beside **Search or run** in Herdr Desktop. Click it to open a movable window. Use **+ Pin** to pin a folder or file. Click the **circled plus** beside a pinned folder to create a local Herdr space there. Missing folders have a disabled button. Files have no space button.
+From a source checkout, `./herdr/install.ps1` wires the `+` button beside **Spaces** in Herdr Desktop to open Shellspace. Click it to open a drawer on the left. Click outside it or press Esc to close it. Choose **New space** to create a Herdr space without picking a pin. It starts in the current terminal's folder, or your home folder if no terminal is open. Use **+ Pin** to pin a folder or file, or choose **Type a path…** there to type or paste a full path. Click the **circled plus** beside a pinned folder to create a local Herdr space there. Missing folders have a disabled button. Files have no space button. Drag a row to reorder the list. Click a folder's icon to choose its color, or its name to rename it. Right-click for the other actions. Order and colors apply in Herdr only.
 
 From the same checkout, run `npm run build` and `npm run build:explorer` before `./explorer/install.ps1` to add the optional Windows 11 **Save to Shellspace** context menu. Right-click a file, folder or folder background. If modern registration is unavailable, the command appears under **Show more options**. Run `./explorer/uninstall.ps1` to remove the menus. Unpinning a folder also removes it from Favorites; its notes move to Global.
 

@@ -1,14 +1,18 @@
 # Changelog
 
-## [0.2.0-beta.1] - 2026-12-19
+## [0.2.0-beta.1] - 2026-12-22
 
-- Move the Shellspace button beside Search or run in Herdr Desktop. The floating pins window remembers its position without resizing the terminal.
+- Open Shellspace from the `+` beside Spaces in Herdr Desktop. Pins slide open in a left drawer without resizing the terminal. Click outside it or press Esc to close it.
 - Create a local Herdr space from a pinned folder with the circled plus beside its name.
+- Choose **New space** at the top of the drawer to create a Herdr space without picking a pin.
+- Drag pins to reorder them in Herdr. Click a folder's icon to choose one of seven colors, or its name to rename it.
+- Pin a folder or file by typing or pasting its path from the **+ Pin** menu in Herdr.
+- Round and inset the drawer to match Herdr's corners, with a slightly transparent, grainy surface.
 - Add independent copy-on-highlight and right-click paste options for sticky notes under F6 in the Windows app.
 
 ## [0.1.0-beta.2] - 2026-12-18
 
-Local release candidate on `main` (not yet published to GitHub Releases).
+Not published on its own. These changes ship in 0.2.0-beta.1.
 
 - Add **Save to Shellspace** to the Windows File Explorer context menu (`./explorer/install.ps1`). Pin files and folders in the same Herdr pane. Pinned folders also appear in Shellspace Favorites.
 

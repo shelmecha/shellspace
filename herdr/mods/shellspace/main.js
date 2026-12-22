@@ -1,15 +1,20 @@
-import { View, div, svg } from "gpui-kit";
+import { View, div, image, svg } from "gpui-kit";
 import { h_flex, v_flex, Input, InputState, Popover } from "gpui-base";
 import {
-  appHome, checking, closeOverlay, exec, home, layout, panes,
-  pickFiles, pickFolder, props, run, shared, spaces, theme, watchFolder, window,
+  appHome, checking, closeOverlay, exec, home, layout, layoutOptions, panes,
+  pickFiles, pickFolder, props, run, setShared, shared, spaces, theme, watchFolder, window,
 } from "herdr";
+import { herdrRadius } from "./corners.js";
 import {
-  computePinRows, isFolderPinned, parsePinsCache, pinKey,
-  resolveActiveSpaceFolder, serializePinsCache,
+  computePinRows, isFolderPinned, lookKey, movePin, parseLook, parsePinsCache, pinColors, pinKey,
+  resolveActiveSpaceFolder, serializePinsCache, sortPins, typedPath,
 } from "./pins.js";
 
+// Space around the drawer card, so its corners and shadow show.
+const inset = 8;
 const cacheKey = "shellspace.pins.v1";
+// Shared, because localStorage is separate for every drawer that opens.
+const lookStoreKey = "shellspace.look";
 const icon = (name) => svg("mods/shellspace/" + name + ".svg");
 const stop = (_e, cx) => cx.stop_propagation();
 const actionFlags = {
@@ -29,6 +34,20 @@ function findNode(node, id) {
   return null;
 }
 
+// The same frosted grain as the Linear drawers. Herdr cannot blur what is behind a mod.
+// Herdr clips children to a rectangle, so each quarter starts at its own rounded corner.
+function grain(width, radius) {
+  const columns = Math.max(1, Math.ceil(width / 512));
+  return div().absolute().inset_0().children(["tl", "tr", "bl", "br"].map((corner) => {
+    const x = corner[1] === "l" ? "left" : "right";
+    const y = corner[0] === "t" ? "top" : "bottom";
+    return div().absolute()[x](0)[y](0).w_1_2().h_1_2().overflow_hidden()
+      .children(Array.from({ length: columns * 5 }, (_, i) =>
+        image("mods/shellspace/acrylic-grain.png").absolute()[x]((i % columns) * 256)[y](Math.floor(i / columns) * 256).size(256)
+          .when(i === 0, (el) => el["rounded_" + corner](radius))));
+  }));
+}
+
 function button(id, label, tip = label) {
   return h_flex().id(id).size(24).flex_none().items_center().justify_center().rounded(5)
     .accessibility_label(label).tooltip(tip).on_mouse_down("left", stop);
@@ -41,6 +60,12 @@ function unpinMessage(row) {
 
 export default class Shellspace extends View {
   pins = [];
+  look = parseLook(null);
+  dragging = null;
+  dragMoved = false;
+  draggedAt = 0;
+  colorKey = null;
+  colorClosed = { key: null, at: 0 };
   listError = "";
   actionError = "";
   refreshing = false;
@@ -52,6 +77,9 @@ export default class Shellspace extends View {
   lastRefresh = null;
   wasShown = false;
   width = 300;
+  drawerIn = false;
+  drawerFocus = null;
+  openedAt = 0;
   copiedKey = null;
   copySequence = 0;
   useBridge = false;
@@ -64,10 +92,19 @@ export default class Shellspace extends View {
   renameSession = 0;
   renameOpenedAt = 0;
   renameInput = null;
+  pathOpen = false;
+  pathSaving = 0;
+  pathSession = 0;
+  pathInput = null;
   confirmUnpinKey = null;
 
-  init() {
+  init(_props, cx) {
     if (props()?.part === "top") return;
+    if (props()?.drawer) {
+      this.drawerFocus = cx.focus_handle();
+      this.drawerFocus.focus();
+      this.openedAt = Date.now();
+    }
     this.renameInput = InputState.new({ placeholder: "Folder name" });
     this.renameInput.on("focus", (_e, cx) => {
       this.renameFocused = true;
@@ -83,14 +120,73 @@ export default class Shellspace extends View {
     this.renameInput.on("submit", (event, cx) => {
       if (!event?.secondary && !event?.shift) this.submitRename(cx);
     });
+    this.pathInput = InputState.new({ placeholder: "C:\\folder" });
+    this.pathInput.on("submit", (_event, cx) => this.submitPath(cx));
     if (checking()) return;
     try { this.pins = parsePinsCache(localStorage.getItem(cacheKey)); } catch { /* Storage is optional. */ }
+  }
+
+  // Another open list may have saved since, so only the changed part is replaced.
+  saveLook(change) {
+    this.look = { ...parseLook(shared(lookStoreKey)), ...change };
+    setShared(lookStoreKey, this.look);
+  }
+
+  // The row follows the pointer, so letting go of a drag also lands as a click on it.
+  justDragged() {
+    return this.dragMoved || Date.now() - this.draggedAt < 300;
+  }
+
+  openColors(row, cx) {
+    const key = pinKey(row);
+    // The press that closed the colors must not open them again.
+    if (this.justDragged() || (this.colorClosed.key === key && Date.now() - this.colorClosed.at < 300)) return;
+    if (this.renamingKey) this.cancelRename(cx);
+    this.contextMenuKey = null;
+    this.confirmUnpinKey = null;
+    this.pinMenuOpen = false;
+    this.colorKey = key;
+    cx.notify();
+  }
+
+  setColor(row, color, cx) {
+    this.colorKey = null;
+    const colors = { ...parseLook(shared(lookStoreKey)).colors };
+    if (color) colors[lookKey(row)] = color;
+    else delete colors[lookKey(row)];
+    this.saveLook({ colors });
+    cx.notify();
+  }
+
+  dragOver(row, event, cx) {
+    if (this.dragging === null) return;
+    // The button was released outside the window.
+    if (event.pressed_button !== "left") return this.endDrag(cx);
+    const over = lookKey(row);
+    if (over === this.dragging) return;
+    const keys = sortPins(this.pins, this.look.order).map(lookKey);
+    this.look = { ...this.look, order: movePin(keys, this.dragging, over) };
+    this.dragMoved = true;
+    cx.notify();
+  }
+
+  endDrag(cx) {
+    if (this.dragging === null) return;
+    this.dragging = null;
+    if (this.dragMoved) {
+      this.draggedAt = Date.now();
+      this.saveLook({ order: this.look.order });
+    }
+    this.dragMoved = false;
+    cx.notify();
   }
 
   close() {
     this.stopWatch();
     this.renameInput?.release();
     this.renameInput = null;
+    this.pathInput?.release();
+    this.pathInput = null;
   }
 
   stopWatch() {
@@ -163,6 +259,11 @@ export default class Shellspace extends View {
     const raw = serializePinsCache(payload.pins);
     this.pins = parsePinsCache(raw);
     const liveKeys = new Set(this.pins.map((item) => pinKey(item)));
+    if (this.dragging !== null && !this.pins.some((item) => lookKey(item) === this.dragging)) {
+      this.dragging = null;
+      this.dragMoved = false;
+    }
+    if (this.colorKey && !liveKeys.has(this.colorKey)) this.colorKey = null;
     if (this.contextMenuKey && !liveKeys.has(this.contextMenuKey)) this.contextMenuKey = null;
     if (this.confirmUnpinKey && !liveKeys.has(this.confirmUnpinKey)) this.confirmUnpinKey = null;
     if (this.renamingKey && !liveKeys.has(this.renamingKey)) {
@@ -205,7 +306,7 @@ export default class Shellspace extends View {
     cx.spawn(async (cx) => {
       try {
         this.actionError = "";
-        await job(seq);
+        await job(seq, cx);
       } catch (e) {
         if (this.mutationSeq === seq) this.actionError = e instanceof Error ? e.message : String(e);
       } finally {
@@ -222,6 +323,86 @@ export default class Shellspace extends View {
       const payload = await this.command("add", paths);
       if (this.mutationSeq === mutation) this.accept(payload);
     });
+  }
+
+  openPath(cx) {
+    if (this.renamingKey) this.cancelRename(cx);
+    this.pinMenuOpen = false;
+    this.contextMenuKey = null;
+    this.colorKey = null;
+    this.confirmUnpinKey = null;
+    this.actionError = "";
+    if (!this.pathOpen) {
+      this.pathInput?.set_value("");
+      this.pathSession++;
+    }
+    this.pathOpen = true;
+    cx.notify();
+    // The menu takes focus back as it closes.
+    cx.timer.after(20, (timerCx) => {
+      if (!this.pathOpen) return;
+      this.pathInput?.focus();
+      timerCx.notify();
+    });
+  }
+
+  closePath(cx) {
+    this.pathOpen = false;
+    this.actionError = "";
+    this.pathInput?.blur();
+    this.drawerFocus?.focus();
+    cx.notify();
+  }
+
+  submitPath(cx) {
+    const session = this.pathSession;
+    if (!this.pathOpen || this.pathSaving === session || !this.pathInput) return;
+    const text = this.pathInput.value();
+    if (!text.trim()) return;
+    const path = typedPath(text);
+    if (!path) {
+      this.actionError = "Type the full path, such as C:\\folder or ~\\Documents.";
+      cx.notify();
+      return;
+    }
+    this.pathSaving = session;
+    cx.notify();
+    this.mutate(cx, async (seq, cx) => {
+      try {
+        const payload = await this.command("add", [path]);
+        if (this.mutationSeq === seq) this.accept(payload);
+        // A field opened again during the save belongs to the next path.
+        if (this.pathOpen && this.pathSession === session) this.closePath(cx);
+      } catch (e) {
+        if (e instanceof Error && e.message.startsWith("Choose an existing")) throw new Error("Nothing found at that path. Check the spelling.");
+        throw e;
+      } finally {
+        if (this.pathSaving === session) this.pathSaving = 0;
+      }
+    });
+  }
+
+  pathRow(t) {
+    const action = (id, label, iconName, color, onClick) => h_flex().id(id).size(24).flex_none()
+      .items_center().justify_center().rounded(5).cursor_pointer().accessibility_label(label).tooltip(label)
+      .text_color(color).hover((s) => s.bg(t.raised).text_color(t.foreground)).on_mouse_down("left", stop)
+      .on_click(onClick).child(icon(iconName).size(13));
+    return h_flex().id("shellspace-path").w_full().min_w(0).mt(4).pl(8).pr(2).py(5).gap(8).rounded(6)
+      .items_center().bg(t.hover).on_mouse_down("left", stop)
+      .on_key_down((e, cx) => {
+        if (e.key === "escape" || e.keystroke === "escape") {
+          cx.stop_propagation();
+          this.closePath(cx);
+        }
+      })
+      .child(icon("folder-plus").size(14).flex_none().text_color(t.muted))
+      .child(h_flex().flex_1().min_w(0).h(24).px(6).items_center().rounded(4)
+        .bg(t.input ?? t.background).border_1().border_color(t.accent ?? t.border)
+        .child(Input.new(this.pathInput).flex_1().min_w(0).h_full().items_center()
+          .text_size(12).text_color(t.foreground).accessibility_label("Folder path")))
+      .child(h_flex().flex_none().items_center().gap(2)
+        .child(action("shellspace-path-save", "Pin this path", "check", t.working ?? t.accent ?? t.foreground, (_e, cx) => this.submitPath(cx)))
+        .child(action("shellspace-path-cancel", "Cancel", "close", t.muted, (_e, cx) => this.closePath(cx))));
   }
 
   pickAndPin(cx, directory = false) {
@@ -321,7 +502,9 @@ export default class Shellspace extends View {
     if (row.kind !== "folder" || !this.renameInput) return;
     const key = pinKey(row);
     this.pinMenuOpen = false;
+    this.pathOpen = false;
     this.contextMenuKey = null;
+    this.colorKey = null;
     this.confirmUnpinKey = null;
     this.actionError = "";
     this.renamingKey = key;
@@ -350,6 +533,7 @@ export default class Shellspace extends View {
     this.renameSubmitting = false;
     this.renameFocused = false;
     this.renameInput?.blur();
+    this.drawerFocus?.focus();
     cx.notify();
   }
 
@@ -374,6 +558,7 @@ export default class Shellspace extends View {
           this.renamingKey = null;
           this.renamingOriginal = "";
           this.renameFocused = false;
+          this.drawerFocus?.focus();
         }
       } finally {
         if (this.renameSession === session) this.renameSubmitting = false;
@@ -410,6 +595,9 @@ export default class Shellspace extends View {
       .border_1().border_color(t.border).shadow_md()
       .child(this.menuItem("shellspace-menu-folder", "Pin folder…", "folder-plus", t, {
         onClick: (_e, cx) => this.pickAndPin(cx, true),
+      }))
+      .child(this.menuItem("shellspace-menu-path", "Type a path…", "square-pen", t, {
+        onClick: (_e, cx) => this.openPath(cx),
       }))
       .child(this.menuItem("shellspace-menu-file", "Pin file…", "file", t, {
         onClick: (_e, cx) => this.pickAndPin(cx, false),
@@ -482,6 +670,22 @@ export default class Shellspace extends View {
       }));
   }
 
+  colorPicker(row, key, t) {
+    const current = this.look.colors[lookKey(row)] ?? null;
+    const swatch = (name, label, color) => h_flex().id(`pin-color-${name ?? "none"}-${key}`).size(22).flex_none()
+      .items_center().justify_center().rounded(11).cursor_pointer().border_1()
+      .border_color(current === name ? t.foreground : "#00000000").hover((s) => s.bg(t.hover))
+      .accessibility_label(label).tooltip(label).on_mouse_down("left", stop)
+      .on_click((_e, cx) => this.setColor(row, name, cx))
+      .child(color ? div().size(14).rounded(7).bg(color)
+        : div().size(14).rounded(7).border_1().border_color(t.muted));
+    return h_flex().w(208).px(8).py(7).justify_between().items_center().rounded(9)
+      .bg(t.popover ?? t.raised ?? t.surface ?? t.background).border_1().border_color(t.border).shadow_md()
+      .child(swatch(null, "No color", null))
+      .children(Object.entries(pinColors).map(([name, color]) =>
+        swatch(name, name[0].toUpperCase() + name.slice(1), color)));
+  }
+
   unpinConfirmCard(row, key, t) {
     return v_flex().id("pin-unpin-confirm-" + key).w_full().px(8).py(8).gap(8).rounded(6)
       .bg(t.raised).border_1().border_color(t.border)
@@ -510,7 +714,7 @@ export default class Shellspace extends View {
     const hover = (s) => s.bg(t.raised).text_color(t.foreground);
     return h_flex().id("pin-row-" + key).w_full().min_w(0).pl(8).pr(2).py(5).gap(8).rounded(6)
       .items_center().bg(t.hover).on_mouse_down("left", stop)
-      .child(icon("folder").size(14).flex_none().text_color(t.accent ?? t.foreground))
+      .child(icon(this.look.colors[lookKey(row)] ? "folder-filled" : "folder").size(14).flex_none().text_color(pinColors[this.look.colors[lookKey(row)]] ?? t.accent ?? t.foreground))
       .child(v_flex().flex_1().min_w(0).gap(1)
         .on_key_down((e, cx) => {
           if (e.key === "escape" || e.keystroke === "escape") {
@@ -544,18 +748,29 @@ export default class Shellspace extends View {
     const copied = this.copiedKey === key;
     const isFolder = row.kind === "folder";
     const menuOpen = isFolder && this.contextMenuKey === key;
+    const colorsOpen = isFolder && this.colorKey === key;
     const confirming = this.confirmUnpinKey === key;
+    const place = lookKey(row);
+    const color = isFolder ? pinColors[this.look.colors[place]] : null;
+    const dragged = this.dragging === place && this.dragMoved;
     const hover = (s) => s.bg(t.raised).text_color(t.foreground);
     const newSpaceLabel = "New Herdr space in this folder";
     const rowEl = h_flex().id("pin-row-" + key).w_full().min_w(0).pl(8).pr(2).py(6).gap(8).rounded(6)
-      .items_center().when(menuOpen || confirming, (el) => el.bg(t.hover))
-      .when(!menuOpen && !confirming, (el) => el.hover((s) => s.bg(t.hover)))
+      .items_center().when(menuOpen || colorsOpen || confirming || dragged, (el) => el.bg(t.hover))
+      .when(!menuOpen && !colorsOpen && !confirming && !dragged, (el) => el.hover((s) => s.bg(t.hover)))
       .tooltip(row.path)
       .when(!isFolder, (el) => el.on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.copy(row, cx); }))
-      .child(icon(isFolder ? "folder" : "file").size(14).flex_none().text_color(row.exists ? t.muted : t.dim))
+      .child(h_flex().id("pin-icon-" + key).size(24).mx(-5).flex_none().items_center().justify_center().rounded(5)
+        .when(isFolder, (el) => el.cursor_pointer().accessibility_label("Folder color").tooltip("Change color")
+          .hover((s) => s.bg(t.raised)).on_click((_e, cx) => this.openColors(row, cx)))
+        .child(icon(color ? "folder-filled" : isFolder ? "folder" : "file").size(14).flex_none()
+          .text_color(color ?? (row.exists ? t.muted : t.dim)).when(Boolean(color) && !row.exists, (el) => el.opacity(0.5))))
       .child(v_flex().flex_1().min_w(0).gap(1)
-        .child(div().min_w(0).truncate().text_size(12.5).font_medium()
-          .text_color(row.exists ? t.foreground : t.muted).child(row.name))
+        .child(h_flex().min_w(0).child(div().id("pin-name-" + key).min_w(0).truncate().text_size(12.5).font_medium()
+          .text_color(row.exists ? t.foreground : t.muted)
+          .when(isFolder, (el) => el.cursor_pointer().tooltip("Rename").hover((s) => s.underline())
+            .on_click((_e, cx) => { if (!this.justDragged()) this.startRename(row, cx); }))
+          .child(row.name)))
         .child(row.exists
           ? div().min_w(0).truncate().text_size(11).text_color(t.dim).child(row.hint)
           : h_flex().items_center().gap(4).min_w(0).text_size(11)
@@ -583,22 +798,47 @@ export default class Shellspace extends View {
           .child(icon("close").size(12))));
 
     const node = isFolder
-      ? Popover.new("pin-ctx-" + key).w_full().mouse_button("right").anchor("top_left").open(menuOpen)
+      ? Popover.new("pin-ctx-" + key).w_full().mouse_button("right").anchor("top_left").open(menuOpen || colorsOpen)
         .on_open_change((open, cx) => {
           if (open) {
+            this.colorKey = null;
             this.contextMenuKey = key;
             this.pinMenuOpen = false;
             if (this.renamingKey) this.cancelRename(cx);
-          } else if (this.contextMenuKey === key) {
-            this.contextMenuKey = null;
+          } else {
+            if (this.colorKey === key) {
+              this.colorKey = null;
+              this.colorClosed = { key, at: Date.now() };
+            }
+            if (this.contextMenuKey === key) this.contextMenuKey = null;
           }
           cx.notify();
         })
         .trigger(rowEl)
-        .content(this.folderContextMenu(row, key, t))
+        .content(colorsOpen ? this.colorPicker(row, key, t) : this.folderContextMenu(row, key, t))
       : rowEl;
 
-    return confirming ? [node, this.unpinConfirmCard(row, key, t)] : [node];
+    // Rows trade places while the pointer is held; the buttons inside stop the press, so they never drag.
+    const dragRow = div().id("pin-drag-" + key).w_full().when(dragged, (el) => el.cursor_grabbing())
+      .on_mouse_down("left", () => { this.dragging = place; this.dragMoved = false; })
+      .on_mouse_move((event, cx) => this.dragOver(row, event, cx))
+      .child(node);
+    return confirming ? [dragRow, this.unpinConfirmCard(row, key, t)] : [dragRow];
+  }
+
+  newSpaceRow(t, overlay) {
+    return h_flex().id("shellspace-new-space").h(32).w_full().min_w(0).flex_none().px(8).gap(8)
+      .items_center().rounded(6).cursor_pointer().text_color(t.foreground).hover((s) => s.bg(t.hover))
+      .accessibility_label("New space").tooltip("New Herdr space in the current terminal's folder, or home")
+      .on_mouse_down("left", stop)
+      .on_click(() => {
+        // The drawer opens under the pointer: the second half of a double click on + is not a choice.
+        if (Date.now() - this.openedAt < 400) return;
+        if (overlay) closeOverlay(overlay);
+        run("space.new");
+      })
+      .child(icon("circle-plus").size(14).flex_none().text_color(t.muted))
+      .child(div().flex_1().min_w(0).truncate().text_size(12.5).font_medium().child("New space"));
   }
 
   emptyAction(id, label, iconName, t, onClick) {
@@ -614,10 +854,11 @@ export default class Shellspace extends View {
   }
 
   render(cx) {
-    const { bare, overlay, part, dockId } = props() ?? {};
+    const { bare, overlay, part, dockId, drawer } = props() ?? {};
     if (part === "top") return div().id("shellspace-top-drag").size_full();
     const t = /** @type {Record<string, `#${string}`>} */ (theme());
-    const rows = computePinRows(this.pins, checking() ? "" : home());
+    if (!checking() && this.dragging === null) this.look = parseLook(shared(lookStoreKey));
+    const rows = computePinRows(sortPins(this.pins, this.look.order), checking() ? "" : home());
     if (!checking()) {
       const root = (bare || dockId) ? layout() : null;
       const dock = dockId && root ? findNode(root, dockId) : null;
@@ -638,14 +879,18 @@ export default class Shellspace extends View {
       : (!bare && overlay ? () => closeOverlay(overlay) : null);
     const compactHeader = this.width < 245;
     const error = this.actionError || this.listError;
-    return v_flex().id("shellspace").size_full().min_h(0).overflow_hidden().bg(t.background).text_color(t.foreground).text_size(13)
+    const radius = drawer ? herdrRadius(checking() ? null : layout(), checking() ? {} : layoutOptions()) : 0;
+    const content = v_flex().id("shellspace").size_full().min_h(0).overflow_hidden().bg(drawer ? /** @type {`#${string}`} */ (t.background.slice(0, 7) + "eb") : t.background).text_color(t.foreground).text_size(13)
       .on_size_change(({ width }, cx) => {
-        if (width > 0 && width !== this.width) {
+        if (width > 0 && (width !== this.width || (drawer && !this.drawerIn))) {
           this.width = width;
+          this.drawerIn = true;
           cx.notify();
         }
       })
-      .when(!bare, (el) => el.rounded(10).border_1().border_color(t.border))
+      .when(!bare && !drawer, (el) => el.rounded(10).border_1().border_color(t.border))
+      .when(Boolean(drawer), (el) => el.relative().rounded(radius)
+        .border_1().border_color(t.border).shadow_lg().child(grain(drawer, Math.max(0, radius - 1))))
       .child(h_flex().h(bare ? 32 : 40).flex_none().pl(14).pr(8).gap(compactHeader ? 4 : 6).items_center()
         .when(bare, (el) => el.text_size(12.5))
         .child(icon("sticky-note").size(14).flex_none().text_color(t.muted))
@@ -659,8 +904,10 @@ export default class Shellspace extends View {
       .child(div().h(1).w_full().flex_none().bg(t.border))
       .when(Boolean(error), (el) => el.child(div().px(14).pt(10).pb(2).text_size(11.5)
         .text_color(t.blocked ?? t.dim).child(error)))
+      .child(div().flex_none().px(6).pt(12).child(this.newSpaceRow(t, bare || dockId ? null : overlay))
+        .when(this.pathOpen && Boolean(this.pathInput), (el) => el.child(this.pathRow(t))))
       .child(rows.length
-        ? v_flex().id("shellspace-list").flex_1().min_h(0).overflow_y_scrollbar().mode("hover")
+        ? v_flex().id("shellspace-list").on_window_mouse_up("left", (_e, cx) => this.endDrag(cx)).flex_1().min_h(0).overflow_y_scrollbar().mode("hover")
           .px(6).pt(12).pb(10).gap(2).children(rows.flatMap((row) => this.row(row, t)))
         : v_flex().flex_1().px(14).pt(24).pb(16).gap(8).items_start()
           .child(icon("sticky-note").size(18).text_color(t.dim))
@@ -669,6 +916,18 @@ export default class Shellspace extends View {
             .child("Pin folders or files to open them or copy their paths."))
           .child(h_flex().w_full().mt(4).gap(6).flex_wrap().items_center()
             .child(this.emptyAction("shellspace-empty-pin-folder", "Pin folder", "folder-plus", t, (_e, cx) => this.pickAndPin(cx, true)))
-            .child(this.emptyAction("shellspace-empty-pin-file", "Pin file", "file", t, (_e, cx) => this.pickAndPin(cx, false)))));
+            .child(this.emptyAction("shellspace-empty-pin-file", "Pin file", "file", t, (_e, cx) => this.pickAndPin(cx, false)))
+            .child(this.emptyAction("shellspace-empty-pin-path", "Type a path", "square-pen", t, (_e, cx) => this.openPath(cx)))));
+    if (!drawer) return content;
+    // Starts off the left edge; the first layout sets drawerIn and it slides in.
+    return div().id("shellspace-drawer").size_full().overflow_hidden()
+      .track_focus(this.drawerFocus)
+      .on_key_down((e) => { if (e.key === "escape" || e.keystroke === "escape") closeOverlay(overlay); })
+      .child(div().id("shellspace-drawer-card").absolute().top(inset).bottom(inset).w(drawer - inset * 2)
+        .left(this.drawerIn ? inset : -drawer).transition("left", { duration: 180, easing: "ease-out" })
+        .on_mouse_down("left", stop)
+        // The second half of a double click on + can land before the card does.
+        .on_mouse_down_out(() => { if (Date.now() - this.openedAt >= 400) closeOverlay(overlay); })
+        .child(content));
   }
 }
