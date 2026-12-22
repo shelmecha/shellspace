@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test } from "bun:test"
 import { Database } from "bun:sqlite"
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { databasePath, request } from "./backend"
@@ -13,7 +13,7 @@ const send = (data: object) => request(data, root)
 const load = () => send({op:"load"})
 
 beforeEach(() => {
-  root = mkdtempSync(join(tmpdir(), "Shellspace & 雪 "))
+  root = realpathSync.native(mkdtempSync(join(tmpdir(), "Shellspace & 雪 ")))
   project = join(root, "Work [1] %TEMP%")
   mkdirSync(project)
   backup = join(root, "snapshot ' 1.sqlite3")

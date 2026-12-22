@@ -2,7 +2,7 @@ import { expect, test } from "bun:test"
 import { Database } from "bun:sqlite"
 import { CFunction, JSCallback, dlopen, ptr, read, toArrayBuffer, type Pointer } from "bun:ffi"
 import { execFileSync, spawnSync } from "node:child_process"
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { inflateSync } from "node:zlib"
@@ -337,7 +337,7 @@ if (runNativeProbe) exerciseNative(process.argv[3])
 else test.skipIf(process.platform !== "win32" || !existsSync(DLL) || !existsSync(EXE))(
   "Explorer COM invocation and classic helper save items and add folders to Favorites",
   () => {
-    const dir = mkdtempSync(join(tmpdir(), "shellspace-com-"))
+    const dir = realpathSync.native(mkdtempSync(join(tmpdir(), "shellspace-com-")))
     try {
       const folder = join(dir, "Folder 雪 & [test]")
       mkdirSync(folder)
