@@ -53,6 +53,25 @@ test("short CLI commands and the Node bridge share one folder store", () => {
     expect(listed).toContain("file:1  notes 雪.txt")
     expect(node("list").body.pins.find((p: { key: string }) => p.key === "folder:1").noteCount).toBe(1)
 
+    // Both sides read and change one board: notes, pins, order and folder colors.
+    const op = (action: object) => JSON.stringify(action)
+    writeFileSync(join(dir, "Shellspace", "draft-1.json"), op({ op: "note-add", folder: null, body: "雪 \"long\"\n" + "x".repeat(40000), color: 2 }))
+    const noted = json("--board", "draft-1.json")
+    expect(noted.notes[0]).toMatchObject({ id: noted.saved, color: 2, folder: null, pinned: false })
+    expect(noted.notes[0].body).toHaveLength(40009)
+    expect(node("board", op({ op: "note-pin", id: 1, pinned: true })).body.notes.map((n: { id: number }) => n.id)).toEqual([1, 2])
+    expect(json("--board", op({ op: "folder-color", key: "folder:1", color: "blue" })).pins[1].color).toBe("blue")
+    expect(node("board", op({ op: "pin-place", key: "folder:1", anchor: "folder:2", after: false })).body.pins[0]).toMatchObject({ key: "folder:1", color: "blue" })
+    expect(json("--board")).toEqual(node("board").body)
+    const stale = op({ op: "note-edit", id: 1, body: "mine", was: "old" })
+    const conflict = { ok: false, error: "Changed in another window. Cancel and refresh with F5.", conflict: true }
+    expect(json("--board", stale)).toEqual(conflict)
+    expect(node("board", stale)).toEqual({ status: 1, body: conflict })
+    expect(json("--board", "{}")).toEqual({ ok: false, error: "Invalid board action." })
+    expect(cli("--board", "{}", "x").status).toBe(1)
+    expect(node("board", op({ op: "note-delete", id: 2, was: "older" })).status).toBe(1)
+    expect(json("--board", op({ op: "note-place", id: 2, anchor: 1, after: false })).notes.map((n: { id: number }) => n.id)).toEqual([1, 2])
+
     expect(cli("unpin", "").status).toBe(1)
     expect(cli("unpin", "   ").status).toBe(1)
     expect(cli("unpin", "1").err).toContain("ambiguous")
@@ -64,7 +83,7 @@ test("short CLI commands and the Node bridge share one folder store", () => {
     expect(node("remove", "folder:2").body.pins).toEqual([])
     expect(json("--pins-list").pins).toEqual([])
     const check = new Database(join(dir, "Shellspace", "shellspace.sqlite3"), { readonly: true })
-    expect(check.query("SELECT folder_id FROM notes").all()).toEqual([{ folder_id: null }])
+    expect(check.query("SELECT folder_id FROM notes").all()).toEqual([{ folder_id: null }, { folder_id: null }])
     check.close()
   } finally { rmSync(dir, { recursive: true, force: true }) }
 }, 60000)

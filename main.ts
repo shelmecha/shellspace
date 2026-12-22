@@ -3,7 +3,8 @@ import { board, verticalTarget, type BoardState, type InlineNote } from "./board
 import { form, toggleBullet, type FormData } from "./forms"
 import { paper } from "./paper"
 import { formatNote } from "./formatting"
-import { request, browse, ConflictError, readFavorites } from "./backend"
+import { request, browse, ConflictError, readBoard } from "./backend"
+import { boardAction, boardPayload, failure } from "./herdr/mods/shellspace/store.mjs"
 import { copyBoard } from "./recovery"
 import { version } from "./package.json"
 import { realpathSync } from "node:fs"
@@ -11,7 +12,10 @@ import { homedir } from "node:os"
 import { resolve } from "node:path"
 import { copyHighlight, noteClipboard, type NoteClipboard } from "./note-clipboard"
 
-export function mount(renderer: CliRenderer, send: (action: object) => Omit<ReturnType<typeof request>, "pins"> = request,
+type Board = { folders: BoardState["folders"], notes: (BoardState["notes"][number] & { folder_id: number | null })[] }
+type Snapshot = Board & { saved: number | null }
+
+export function mount(renderer: CliRenderer, send: (action: object) => Snapshot = request,
   clipboard?: NoteClipboard) {
   let snapshot = send({ op: "load" })
   let view: BoxRenderable | undefined
@@ -165,6 +169,31 @@ export function mount(renderer: CliRenderer, send: (action: object) => Omit<Retu
     }
   }
 
+  function change(action: object) {
+    try { snapshot = send(action) }
+    catch (e) { state.message = (e as Error).message }
+  }
+
+  function reorder(key: string) {
+    const back = key === "up" || key === "left"
+    const folders = state.focus === "folders"
+    const list: { id: number, pinned?: number }[] = folders ? state.folders : state.notes
+    const id = folders ? state.folderId : state.noteId
+    const from = list.findIndex(item => item.id === id)
+    if (from < 0) return
+    let to = from + (back ? -1 : 1)
+    if (!folders && (key === "up" || key === "down")) {
+      const target = verticalTarget(state, renderer.width, renderer.height, back ? -1 : 1)
+      to = list.findIndex(item => item.id === target)
+    }
+    // Pinned notes always stay above the others.
+    while (list[to] && !list[to].pinned !== !list[from].pinned) to += back ? 1 : -1
+    if (!list[to] || to === from) return
+    const anchor = list[to].id
+    change(folders ? {op:"pin-place", key:"folder:" + id, anchor:"folder:" + anchor, after:!back}
+      : {op:"note-place", id, anchor, after:!back})
+  }
+
   function act(key: string, id?: number, width?: number, height?: number, dragStart?: InlineNote["dragStart"]) {
     if (modal || renderer.isDestroyed) return
     if ((renderer.width < 60 || renderer.height < 20) && key !== "q") return
@@ -265,6 +294,22 @@ export function mount(renderer: CliRenderer, send: (action: object) => Omit<Retu
       case "up": case "down": case "left": case "right":
         move(key)
         break
+      case "shift+up": case "shift+down": case "shift+left": case "shift+right":
+        reorder(key.slice(6))
+        break
+      case "p":
+        if (note) {
+          change({op:"note-pin", id:note.id, pinned:!note.pinned})
+          state.focus = "notes"
+        }
+        break
+      // A dropped note passes its anchor and side, or its new folder.
+      case "place": case "move":
+        change(key === "place" ? {op:"note-place", id, anchor:width, after:!!height}
+          : {op:"note-move", id, folder:width || null})
+        state.noteId = id ?? null
+        state.focus = "notes"
+        break
       case "f": return edit({kind:"folder",title:"Add favorite"}, "folder")
       case "e":
         if (folder) return edit({kind:"folder", title:"Edit favorite", name:folder.name, path:folder.path}, "folder", folder)
@@ -286,8 +331,7 @@ export function mount(renderer: CliRenderer, send: (action: object) => Omit<Retu
         }
         break
       case "f5":
-        try { snapshot = send({op:"load"}) }
-        catch (e) { state.message = (e as Error).message }
+        change({op:"load"})
         break
       default: return
     }
@@ -315,7 +359,9 @@ export function mount(renderer: CliRenderer, send: (action: object) => Omit<Retu
     if (key.ctrl || key.meta) return
     key.preventDefault()
     key.stopPropagation()
-    act(key.name.toLowerCase())
+    if (state.busy && key.name === "escape") return draw()
+    const name = key.name.toLowerCase()
+    act(key.shift && ["up", "down", "left", "right"].includes(name) ? "shift+" + name : name)
   })
   renderer.on("resize", () => {
     if (!modal) {
@@ -324,16 +370,16 @@ export function mount(renderer: CliRenderer, send: (action: object) => Omit<Retu
     }
   })
   draw()
-  function refreshFavorites(read: () => BoardState["folders"]) {
-    if (modal || draft || renderer.isDestroyed) return
+  function refreshBoard(read: () => Board) {
+    if (modal || draft || state.busy || renderer.isDestroyed) return
     try {
       const next = read()
-      if (JSON.stringify(next) === JSON.stringify(snapshot.folders)) return
-      snapshot = send({op:"load"})
+      if (JSON.stringify([next.folders, next.notes]) === JSON.stringify([snapshot.folders, snapshot.notes])) return
+      snapshot = { ...next, saved: null }
       draw()
     } catch { /* Retry after a transient read failure. F5 reports persistent errors. */ }
   }
-  return {state, act, refreshFavorites}
+  return {state, act, refreshBoard}
 }
 
 type Pin = ReturnType<typeof request>["pins"][number]
@@ -404,7 +450,7 @@ async function run(args: string[]) {
   }
   const [command, file] = args
   if (["pin", "ls", "unpin"].includes(command)) return friendly(command, args.slice(1), root)
-  if (["--pins-list", "--pins-add", "--pins-remove", "--pins-rename", "--reveal", "--copy-path"].includes(command)) {
+  if (["--pins-list", "--pins-add", "--pins-remove", "--pins-rename", "--board", "--reveal", "--copy-path"].includes(command)) {
     try {
       let result: object
       const send = (action: object) => request(action, root)
@@ -417,6 +463,8 @@ async function run(args: string[]) {
         result = { pins: send({ op: "unpin", target: file }).pins }
       } else if (command === "--pins-rename" && args.length === 3) {
         result = { pins: send({ op: "rename-pin", target: file, name: args[2] }).pins }
+      } else if (command === "--board" && args.length <= 2) {
+        result = boardPayload(send(boardAction(file, root) ?? { op: "load" }), root)
       } else if ((command === "--reveal" || command === "--copy-path") && args.length === 2 && file) {
         send({ op: command === "--reveal" ? "reveal-file" : "copy-path", path: file })
         result = {}
@@ -424,7 +472,7 @@ async function run(args: string[]) {
       return console.log(JSON.stringify({ ok: true, ...result }))
     } catch (e) {
       process.exitCode = 1
-      return console.log(JSON.stringify({ ok: false, error: (e as Error).message }))
+      return console.log(JSON.stringify(failure(e)))
     }
   }
   if (command === "--version") return console.log(version)
@@ -434,7 +482,8 @@ async function run(args: string[]) {
       "shellspace pin PATH...      Pin folders (synced with Favorites) and files.",
       "shellspace ls               List pinned folders and files.",
       "shellspace unpin TARGET     Unpin by folder:ID, file:ID, path or ID.",
-      "F favorite   N note   Tab switch   Enter open/edit   F5 refresh   Q quit",
+      "F favorite   N note   P pin note   Tab switch   Enter open/edit   F5 refresh   Q quit",
+      "Shift+arrows reorder. Drag a note by its top row to move it or drop it on a folder.",
       "Click a note to type. Ctrl+E expands it. Ctrl+S saves. Esc cancels.",
       "F6 Clipboard: configure copy on highlight or paste on right-click.",
       "Shellspace --backup FILE     Save a snapshot to a new file.",
@@ -450,7 +499,7 @@ async function run(args: string[]) {
   const renderer = await createCliRenderer({useMouse:true, enableMouseMovement:true, consoleMode:"disabled", exitOnCtrlC:false})
   try {
     const app = mount(renderer, action => request(action, root), noteClipboard(root))
-    const poll = setInterval(() => app.refreshFavorites(() => readFavorites(root)), 1100)
+    const poll = setInterval(() => app.refreshBoard(() => readBoard(root)), 1100)
     try { await renderer.closed }
     finally { clearInterval(poll) }
   } finally {

@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+- Edit sticky notes in the Herdr drawer. **Notes** lists each note's first line and folder below the pins. Click one to edit it in a card beside the drawer. Add, recolor, pin, drag and delete notes there too.
+- Share one board between Herdr and the Windows app: notes, pins, order and folder colors. Changes in one appear in the other by themselves.
+- Pin a note with **P** in the Windows app. Reorder notes and favorites with Shift+arrow keys, or drag a note by its top row. Drop it on a favorite to move it there.
+- Replace the **F5 Refresh** button in the Windows app with **P Pin**. The F5 key still works, and changes from other windows now appear by themselves.
+- Favorites now follow the shared order, newest first until you move one. They were listed oldest first.
+- Add `--board` to read the whole board or make one change as JSON.
 - Make the Herdr drawer lighter and more see-through, with finer grain and no shadow. Its color follows the Herdr theme.
 
 ## [0.2.0-beta.1] - 2026-12-22

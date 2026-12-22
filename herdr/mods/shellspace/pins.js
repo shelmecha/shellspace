@@ -8,7 +8,8 @@ function pin(value) {
   const noteCount = kind === "folder" && Number.isSafeInteger(value.noteCount) && value.noteCount >= 0
     ? value.noteCount
     : 0;
-  return { id, key, name, path, exists, kind, noteCount };
+  const color = kind === "folder" && Object.hasOwn(pinColors, value.color) ? value.color : null;
+  return { id, key, name, path, exists, kind, noteCount, color };
 }
 
 export function pinKey(row) {
@@ -131,36 +132,54 @@ export function computePinRows(pins, homeDir = "") {
   }
 }
 
-// Herdr-only order and colours. Keyed by path, so they survive a rename or a new pin of the same folder.
 export const pinColors = {
   red: "#d9534a", orange: "#cc7317", yellow: "#a8860f", green: "#3f9558",
   blue: "#3b7fd1", purple: "#8465d4", pink: "#cc5490",
 };
 
-export function lookKey(pin) {
+function lookKey(pin) {
   return `${pin.kind === "folder" ? "folder" : "file"}:${normalizePinPath(pin.path)}`;
 }
 
-export function parseLook(value) {
-  const order = Array.isArray(value?.order) ? value.order.filter(key => typeof key === "string") : [];
-  const colors = Object.fromEntries(Object.entries(value?.colors ?? {}).filter(([, color]) => Object.hasOwn(pinColors, color)));
-  return { order, colors };
+// Match the old path-based preferences only to pins still on the board.
+export function importLook(pins, value) {
+  const keys = new Map(pins.map(pin => [lookKey(pin), pinKey(pin)]));
+  const oldOrder = Array.isArray(value?.order) ? value.order : [];
+  const oldColors = Object.entries(value?.colors ?? {});
+  if (!oldOrder.length && !oldColors.length) return null;
+  const order = [...new Set(oldOrder.map(key => keys.get(key)).filter(Boolean))];
+  const colors = Object.fromEntries(oldColors.flatMap(([path, color]) => {
+    const key = keys.get(path);
+    return key?.startsWith("folder:") && Object.hasOwn(pinColors, color) ? [[key, color]] : [];
+  }));
+  // The import clears the old values, so they wait until a pin on this board matches.
+  if (!order.length && !Object.keys(colors).length) return null;
+  return { op: "look-import", order, colors };
 }
 
-// New pins stay on top, as in Shellspace itself. The rest follow the dragged order.
-export function sortPins(pins, order) {
-  const place = new Map(order.map((key, index) => [key, index]));
-  return [...pins].sort((a, b) => (place.get(lookKey(a)) ?? -1) - (place.get(lookKey(b)) ?? -1));
+export function noteFirstLine(body) {
+  const plain = body
+    .replace(/\*\*([\s\S]*?)\*\*/g, "$1")
+    .replace(/~~([\s\S]*?)~~/g, "$1")
+    .replace(/<u>([\s\S]*?)<\/u>/g, "$1")
+    .replace(/<i>([\s\S]*?)<\/i>/g, "$1")
+    .replace(/(?<![\p{L}\p{M}\p{N}\p{Pc}])__(?![\p{L}\p{M}\p{N}\p{Pc}_])/gu, "")
+    .replace(/(?<![\p{L}\p{M}\p{N}\p{Pc}])_(?!\s)([^_]*?[^\s_])_(?![\p{L}\p{M}\p{N}\p{Pc}])/gu, "$1");
+  return plain.split(/\r?\n/).map(line => line.trim()).find(Boolean) ?? "";
 }
 
-// Moves one pin to where another one is, and returns the whole new order.
-export function movePin(keys, from, to) {
-  const start = keys.indexOf(from);
-  const end = keys.indexOf(to);
-  if (start < 0 || end < 0) return keys;
-  const next = keys.filter(key => key !== from);
-  next.splice(end, 0, from);
+// The anchor is evaluated against the current preview so it still works after several trades.
+export function tradeRows(rows, start, end) {
+  if (start < 0 || end < 0 || start === end) return rows;
+  const next = rows.slice();
+  next.splice(end, 0, next.splice(start, 1)[0]);
   return next;
+}
+
+export function reorderNotes(notes, id, anchor) {
+  const start = notes.findIndex(note => note.id === id);
+  const end = notes.findIndex(note => note.id === anchor);
+  return notes[start]?.pinned === notes[end]?.pinned ? tradeRows(notes, start, end) : notes;
 }
 
 // A typed or pasted full path without its quotes, or null when it is not a full path.

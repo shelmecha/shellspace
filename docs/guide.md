@@ -29,6 +29,9 @@ Press **F6** on the board for sticky note clipboard options. **Copy on highlight
 | Add, edit or remove a favorite | F, E, R |
 | Add a note | N |
 | Edit a note | Click the sticky, press M, or press Enter in Notes |
+| Pin a note to the top, or unpin it | P |
+| Reorder notes or favorites | Shift+arrow keys in either pane |
+| Move a note | Drag its top row beside another note or onto a favorite |
 | Enlarge or shrink the editor | Expand or Ctrl+E, then Shrink to return |
 | Sticky note clipboard options | F6 on the board |
 | Add or remove a bullet | Put the cursor on a line and click the list button |
@@ -37,6 +40,8 @@ Press **F6** on the board for sticky note clipboard options. **Copy on highlight
 | Move between form controls | Tab or Shift+Tab |
 | Save or confirm, cancel | Ctrl+S, Esc |
 | Quit from the board | Q |
+
+Pinned notes come first, newest pin on top, until you reorder them. A dragged note stays inside its group. Dropping a note on **Global board** removes it from its folder. To move a note past the cards on screen, use Shift+arrow keys.
 
 Removing a favorite moves its notes to Global and leaves files on disk. Deleting a note is permanent. **Save before closing.** Esc discards edits. An interruption can lose unsaved text.
 
@@ -57,7 +62,9 @@ Use these commands with `Shellspace.exe` in PowerShell. Results are JSON.
 | `--reveal <path>` | Open a folder or reveal a selected file in File Explorer |
 | `--copy-path <path>` | Copy the path as text |
 
-Pins return `key` (`folder:<id>` or `file:<id>`), `kind` and `noteCount`. Folders are one list shared by Favorites, Herdr, Explorer and the CLI. Files are listed separately.
+Pins return `key` (`folder:<id>` or `file:<id>`), `kind` and `noteCount`. Folders are one list shared by Favorites, Herdr, Explorer and the CLI. Files and folders share one saved order, so `--pins-list` can mix them. `ls` lists folders first.
+
+`--board` prints pins and notes together. `--board <change>` runs one change, given as JSON, and prints the new board. The Herdr drawer uses it. For note text longer than a few thousand characters, save the JSON as `draft-<name>.json` beside the database and pass that file name. Shellspace deletes the file after it reads it.
 
 Short commands print plain text:
 
@@ -69,7 +76,9 @@ Short commands print plain text:
 
 Quote paths that contain spaces. To use a separate profile, put `--data-root <dir>` before the command or set `SHELLSPACE_DATA_ROOT`. The executable creates its `Shellspace` data subdirectory there.
 
-From a source checkout, `./herdr/install.ps1` wires the `+` button beside **Spaces** in Herdr Desktop to open Shellspace. Click it to open a drawer on the left. Click outside it or press Esc to close it. Choose **New space** to create a Herdr space without picking a pin. It starts in the current terminal's folder, or your home folder if no terminal is open. Use **+ Pin** to pin a folder or file, or choose **Type a path…** there to type or paste a full path. Click the **circled plus** beside a pinned folder to create a local Herdr space there. Missing folders have a disabled button. Files have no space button. Drag a row to reorder the list. Click a folder's icon to choose its color, or its name to rename it. Right-click for the other actions. Order and colors apply in Herdr only.
+From a source checkout, `./herdr/install.ps1` wires the `+` button beside **Spaces** in Herdr Desktop to open Shellspace. Click it to open a drawer on the left. Click outside it or press Esc to close it. Choose **New space** to create a Herdr space without picking a pin. It starts in the current terminal's folder, or your home folder if no terminal is open. Use **+ Pin** to pin a folder or file, or choose **Type a path…** there to type or paste a full path. Click the **circled plus** beside a pinned folder to create a local Herdr space there. Missing folders have a disabled button. Files have no space button. Drag a row to reorder the list. Click a folder's icon to choose its color, or its name to rename it. Right-click for the other actions. The Windows app shows the same order and colors.
+
+The drawer also lists every sticky note under **Notes**, with its first line and folder. Click a row to edit the note in a card beside the drawer. Clicking away saves it and Esc discards the edit. Use **+ Note** to add one. Click the sticky-note icon to change the paper color. Pin a note to move it to the top. Drag a note to reorder it, or drop it on a folder to move it there. Drop it on **Notes** to move it to Global. Click its trash icon to delete it. The Windows app and the drawer share one board, so changes appear in both within a few seconds.
 
 From the same checkout, run `npm run build` and `npm run build:explorer` before `./explorer/install.ps1` to add the optional Windows 11 **Save to Shellspace** context menu. Right-click a file, folder or folder background. If modern registration is unavailable, the command appears under **Show more options**. Run `./explorer/uninstall.ps1` to remove the menus. Unpinning a folder also removes it from Favorites; its notes move to Global.
 

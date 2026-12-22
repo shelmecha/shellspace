@@ -24,6 +24,7 @@ test("removes the old dock, promotes sheet-side, and migrates legacy #panel-body
 
 const freshSide = `import { View, div, image } from "gpui-kit";
 import { h_flex } from "gpui-base";
+import { checking, openOverlay, run } from "herdr";
 export default class SheetSide extends View {
   search(t, mac, width) {
     return h_flex().child(image("frame/welcome/herdr.png").size(16).rounded(4).flex_none());
@@ -96,12 +97,14 @@ for (const [name, source] of [["fresh", freshSide], ["editor", editorSide], ["le
     expect(patched).toContain('import { View, div, image } from "gpui-kit";')
     expect(patched).toContain('mod: "sheet-side-editor"')
     expect(patched).toContain('"sheet-spaces-shellspace", "plus", "Shellspace"')
-    const drawer = 'openOverlay({ mod: "shellspace", kind: "window", key: "shellspace-drawer", frame: "none", at: { x: 0, y: 0 }, width: Math.max(336, width) + 24, height: 1, props: { drawer: Math.max(336, width) } });'
+    const drawer = 'openOverlay({ mod: "shellspace", kind: "window", key: "shellspace-drawer", frame: "none", at: { x: 0, y: 0 }, width: Math.max(336, width) + 364, height: 1, props: { drawer: Math.max(336, width), pane: panes().find(pane => pane.focused && !pane.mod)?.pane } });'
     expect(patched).toContain(drawer)
+    expect(patched).toContain('import { panes, checking, openOverlay, run } from "herdr";')
     expect(patched).not.toContain('key: "shellspace",')
     const floating = patched.replace(drawer, 'openOverlay({ mod: "shellspace", kind: "window", key: "shellspace", width: 400, height: 440 });')
     expect(patchSheetSideSource(floating)).toBe(patched)
-    expect(patchSheetSideSource(patched.replaceAll("336", "320").replace(" + 24", ""))).toBe(patched)
+    expect(patchSheetSideSource(patched.replace(" + 364", " + 24"))).toBe(patched)
+    expect(patchSheetSideSource(patched.replaceAll("336", "320").replace(" + 364", ""))).toBe(patched)
     expect(patched).not.toContain('sheet-new-space')
     expect(patched).not.toContain('sheet-shellspace')
     expect(patched).not.toContain('sticky-note.svg')

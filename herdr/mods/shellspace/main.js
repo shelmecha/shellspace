@@ -1,13 +1,13 @@
 import { View, div, image, svg } from "gpui-kit";
-import { h_flex, v_flex, Input, InputState, Popover } from "gpui-base";
+import { h_flex, v_flex, Input, InputState, Popover, Textarea, TextareaState } from "gpui-base";
 import {
   appHome, checking, closeOverlay, exec, home, layout, layoutOptions, panes,
-  pickFiles, pickFolder, props, run, setShared, shared, spaces, theme, watchFolder, window,
+  pickFiles, pickFolder, props, run, setShared, settings, shared, spaces, theme, watchFolder, window, writeTextFile,
 } from "herdr";
 import { herdrRadius } from "./corners.js";
 import {
-  computePinRows, isFolderPinned, lookKey, movePin, parseLook, parsePinsCache, pinColors, pinKey,
-  resolveActiveSpaceFolder, serializePinsCache, sortPins, typedPath,
+  computePinRows, importLook, isFolderPinned, noteFirstLine, parsePinsCache, pinColors, pinKey,
+  reorderNotes, resolveActiveSpaceFolder, serializePinsCache, tradeRows, typedPath,
 } from "./pins.js";
 
 // Space around the drawer card, so its corners and shadow show.
@@ -16,9 +16,12 @@ const cacheKey = "shellspace.pins.v1";
 // Shared, because localStorage is separate for every drawer that opens.
 const lookStoreKey = "shellspace.look";
 const icon = (name) => svg("mods/shellspace/" + name + ".svg");
+const ink = "#211d22";
+const papers = /** @type {const} */ ([["Butter", "#eedb9b"], ["Mint", "#bce4ce"], ["Pink", "#f1becd"], ["Lilac", "#d9c7f2"]]);
+const paperEdges = /** @type {const} */ (["#9d8341", "#59836b", "#a15c72", "#8067a8"]);
 const stop = (_e, cx) => cx.stop_propagation();
 const actionFlags = {
-  list: "--pins-list",
+  board: "--board",
   add: "--pins-add",
   remove: "--pins-remove",
   rename: "--pins-rename",
@@ -49,10 +52,9 @@ function grain(width, radius) {
   }));
 }
 
-function button(id, label, tip = label) {
-  return h_flex().id(id).size(24).flex_none().items_center().justify_center().rounded(5)
-    .accessibility_label(label).tooltip(tip).on_mouse_down("left", stop);
-}
+const trigger = (id, label, tip = label) => h_flex().id(id).size(24).flex_none().items_center().justify_center()
+  .rounded(5).accessibility_label(label).tooltip(tip);
+const button = (id, label, tip) => trigger(id, label, tip).on_mouse_down("left", stop);
 
 function unpinMessage(row) {
   const count = row.noteCount;
@@ -61,7 +63,23 @@ function unpinMessage(row) {
 
 export default class Shellspace extends View {
   pins = [];
-  look = parseLook(null);
+  notes = [];
+  loaded = false;
+  editor = null;
+  noteDrag = null;
+  noteSave = null;
+  noteMenu = null;
+  confirmNote = null;
+  hiding = false;
+  pane = null;
+  overlayHeight = 0;
+  viewWidth = 0;
+  pinPlacement = null;
+  pinPreview = null;
+  queue = Promise.resolve();
+  unfinished = [];
+  closed = false;
+  mutated = Promise.resolve();
   dragging = null;
   dragMoved = false;
   draggedAt = 0;
@@ -75,6 +93,8 @@ export default class Shellspace extends View {
   mutating = 0;
   watch = null;
   watchedDir = null;
+  folder = null;
+  poll = null;
   lastRefresh = null;
   wasShown = false;
   width = 300;
@@ -102,6 +122,7 @@ export default class Shellspace extends View {
   init(_props, cx) {
     if (props()?.part === "top") return;
     if (props()?.drawer) {
+      if (!checking()) this.pane = props()?.pane ?? panes().find(pane => pane.focused && !pane.mod)?.pane;
       this.drawerFocus = cx.focus_handle();
       this.drawerFocus.focus();
       this.openedAt = Date.now();
@@ -125,12 +146,9 @@ export default class Shellspace extends View {
     this.pathInput.on("submit", (_event, cx) => this.submitPath(cx));
     if (checking()) return;
     try { this.pins = parsePinsCache(localStorage.getItem(cacheKey)); } catch { /* Storage is optional. */ }
-  }
-
-  // Another open list may have saved since, so only the changed part is replaced.
-  saveLook(change) {
-    this.look = { ...parseLook(shared(lookStoreKey)), ...change };
-    setShared(lookStoreKey, this.look);
+    this.poll = cx.timer.every(4000, (cx) => {
+      if (this.wasShown && !this.mutating && window()?.visible !== false && Date.now() - (this.lastRefresh ?? 0) >= 3900) this.refresh(cx);
+    });
   }
 
   // The row follows the pointer, so letting go of a drag also lands as a click on it.
@@ -152,42 +170,90 @@ export default class Shellspace extends View {
 
   setColor(row, color, cx) {
     this.colorKey = null;
-    const colors = { ...parseLook(shared(lookStoreKey)).colors };
-    if (color) colors[lookKey(row)] = color;
-    else delete colors[lookKey(row)];
-    this.saveLook({ colors });
-    cx.notify();
+    const key = pinKey(row);
+    this.pins = this.pins.map(pin => pinKey(pin) === key ? { ...pin, color } : pin);
+    this.updateBoard({ op: "folder-color", key, color }, cx);
   }
 
   dragOver(row, event, cx) {
+    if (event.pressed_button !== "left") return;
+    if (this.noteDrag) {
+      this.moveNoteDrag(event, row.kind === "folder" ? row.id : undefined, cx);
+      return;
+    }
     if (this.dragging === null) return;
-    // The button was released outside the window.
-    if (event.pressed_button !== "left") return this.endDrag(cx);
-    const over = lookKey(row);
-    if (over === this.dragging) return;
-    const keys = sortPins(this.pins, this.look.order).map(lookKey);
-    this.look = { ...this.look, order: movePin(keys, this.dragging, over) };
+    const anchor = pinKey(row);
+    const pins = this.pinPreview ?? this.pins;
+    const start = pins.findIndex(pin => pinKey(pin) === this.dragging);
+    const end = pins.findIndex(pin => pinKey(pin) === anchor);
+    const next = tradeRows(pins, start, end);
+    if (next === pins) return;
+    this.pinPreview = next;
+    this.pinPlacement = { op: "pin-place", key: this.dragging, anchor, after: end > start };
     this.dragMoved = true;
     cx.notify();
   }
 
-  endDrag(cx) {
+  endDrag(cx, cancel = false) {
+    if (this.noteDrag) return this.endNoteDrag(cx, cancel);
     if (this.dragging === null) return;
+    const placement = this.pinPlacement;
     this.dragging = null;
     if (this.dragMoved) {
       this.draggedAt = Date.now();
-      this.saveLook({ order: this.look.order });
+      if (!cancel && placement) {
+        this.pins = this.pinPreview;
+        this.updateBoard(placement, cx);
+      }
     }
+    this.pinPreview = this.pinPlacement = null;
     this.dragMoved = false;
     cx.notify();
   }
 
-  close() {
+  async close() {
+    this.poll?.cancel();
     this.stopWatch();
     this.renameInput?.release();
     this.renameInput = null;
     this.pathInput?.release();
     this.pathInput = null;
+    const left = this.leftover();
+    this.closed = true;
+    this.releaseNote();
+    this.drawerFocus?.release();
+    if (checking() || !left.length) return;
+    // Herdr stops everything here after 250 ms, but a command that has started keeps running. One command takes it all,
+    // and the store keeps it in a file while the board is busy. A command line holds 32,767 characters.
+    const action = JSON.stringify({ op: "closed", actions: left });
+    try {
+      if (JSON.stringify(action).length < 30000) await this.command("board", [action]);
+      else {
+        await this.textFile("closing", left);
+        await this.command("board");
+      }
+    } catch { /* The next command of either version saves the file. */ }
+  }
+
+  /** What a drawer that closes now still has to save, in order. A change that already started can be in it again. */
+  leftover() {
+    const edit = this.editor;
+    const body = edit?.state.value();
+    const saving = edit?.saving;
+    const left = [];
+    for (const { action, send, started } of this.unfinished) {
+      if (action) left.push(action);
+      else if (!started) send().catch(() => {});
+    }
+    if (!saving) {
+      const action = this.noteSaveAction();
+      if (action) left.push(action);
+    } else if (body !== saving.body && body.trim()) {
+      // More text was typed during the save. A new note has no ID yet.
+      if (saving.op === "note-add") left[left.indexOf(saving)] = this.newNoteAction(edit, body);
+      else left.push({ ...saving, was: saving.body, body });
+    }
+    return left;
   }
 
   stopWatch() {
@@ -199,19 +265,13 @@ export default class Shellspace extends View {
     }
   }
 
-  watchDirPath() {
-    const custom = props()?.dataRoot ?? (checking() ? null : shared("shellspace.dataRoot"));
-    if (typeof custom === "string" && custom.trim()) return custom.trim().replace(/[\\/]+$/, "") + "\\Shellspace";
-    const h = checking() ? "" : home();
-    return h ? h.replace(/[\\/]+$/, "") + "\\AppData\\Local\\Shellspace" : "";
-  }
 
   ensureWatch(cx, shouldWatch) {
     if (checking() || !shouldWatch) {
       this.stopWatch();
       return;
     }
-    const dir = this.watchDirPath();
+    const dir = this.folder;
     if (!dir || (this.watch && this.watchedDir === dir)) return;
     this.stopWatch();
     this.watchedDir = dir;
@@ -223,7 +283,7 @@ export default class Shellspace extends View {
           this.watch = handle;
           const changed = await handle;
           if (this.watch !== handle || this.watchedDir !== dir) break;
-          if (Array.isArray(changed) && changed.length > 0 && !this.mutating) {
+          if (Array.isArray(changed) && changed.some(path => /shellspace\.sqlite3/i.test(path)) && !this.mutating) {
             this.refresh(cx);
           }
         } catch {
@@ -234,35 +294,82 @@ export default class Shellspace extends View {
     });
   }
 
-  dataPrefix() {
+  dataRoot() {
     const custom = props()?.dataRoot ?? (checking() ? null : shared("shellspace.dataRoot"));
-    return typeof custom === "string" && custom.trim() ? ["--data-root", custom.trim()] : [];
+    return typeof custom === "string" ? custom.trim() : "";
   }
 
   async command(action, args = []) {
     const dir = appHome() + "/mods/shellspace/";
-    const prefix = this.dataPrefix();
-    let result;
+    const root = this.dataRoot();
+    const prefix = root ? ["--data-root", root] : [];
+    let result, payload;
     if (!this.useBridge) {
       try { result = await exec(dir + "Shellspace.exe", [...prefix, actionFlags[action], ...args]); }
       catch { this.useBridge = true; }
+      if (result) {
+        try { payload = JSON.parse(result.stdout); }
+        catch { if (action === "board") this.useBridge = true; }
+        // An older app does the change but does not know the colors and the order. The bridge can repeat it safely.
+        if (payload?.pins?.some(pin => pin.color === undefined)) {
+          this.useBridge = true;
+          payload = undefined;
+        }
+      }
     }
-    result ??= await exec("node", ["--experimental-sqlite", dir + "bridge.mjs", ...prefix, action, ...args]);
-    let payload;
-    try { payload = JSON.parse(result.stdout); }
-    catch { throw new Error(result.stderr.trim() || "Shellspace returned an invalid response."); }
-    if (result.code !== 0 || payload?.ok !== true) throw new Error(payload?.error || "Shellspace command failed.");
+    if (this.useBridge && payload === undefined) {
+      result = await exec("node", ["--experimental-sqlite", dir + "bridge.mjs", ...prefix, action, ...args]);
+      try { payload = JSON.parse(result.stdout); } catch {}
+    }
+    if (result?.code !== 0 || payload?.ok !== true) {
+      throw Object.assign(new Error(payload?.error || result?.stderr?.trim() || "Shellspace command failed."), { conflict: payload?.conflict === true });
+    }
     return payload;
   }
 
+  // A command line is too short for a long note, so note text goes into a file beside the database.
+  async textFile(kind, action) {
+    // Only the board itself knows its folder: the environment can move it.
+    this.folder ??= (await this.command("board")).folder;
+    const name = kind + "-" + Date.now() + "-" + Math.random().toString(36).slice(2) + ".json";
+    await writeTextFile(this.folder + "\\" + name, JSON.stringify(action), null);
+    return name;
+  }
+
+  async boardCommand(action) {
+    if (!action) return this.command("board");
+    const text = Object.hasOwn(action, "body") || Object.hasOwn(action, "was");
+    return this.command("board", [text ? await this.textFile("draft", action) : JSON.stringify(action)]);
+  }
+
+  updateBoard(action, cx, onAccept, onFail) {
+    const sent = this.mutate(cx, action, () => this.boardCommand(action), async (sent, seq, cx) => {
+      let payload;
+      try { payload = await sent; }
+      catch (error) {
+        const message = onFail?.(error, cx) ?? "Could not update Shellspace. Try again.";
+        if (message) throw new Error(message);
+        return;
+      }
+      // A change queued after this one is not in this reply; its own reply has both.
+      if (seq === this.mutationSeq) this.accept(payload);
+      onAccept?.(cx);
+    });
+    cx.notify();
+    return sent;
+  }
+
   accept(payload) {
+    if (Array.isArray(payload.notes)) this.acceptNotes(payload.notes);
+    if (payload.folder) this.folder = payload.folder;
     if (!Array.isArray(payload.pins)) throw new Error("Shellspace returned an invalid pin list.");
     const raw = serializePinsCache(payload.pins);
     this.pins = parsePinsCache(raw);
     const liveKeys = new Set(this.pins.map((item) => pinKey(item)));
-    if (this.dragging !== null && !this.pins.some((item) => lookKey(item) === this.dragging)) {
+    if (this.dragging !== null && !liveKeys.has(this.dragging)) {
       this.dragging = null;
       this.dragMoved = false;
+      this.pinPreview = this.pinPlacement = null;
     }
     if (this.colorKey && !liveKeys.has(this.colorKey)) this.colorKey = null;
     if (this.contextMenuKey && !liveKeys.has(this.contextMenuKey)) this.contextMenuKey = null;
@@ -273,6 +380,7 @@ export default class Shellspace extends View {
       this.renameFocused = false;
       this.renameSubmitting = false;
     }
+    this.loaded = true;
     try { localStorage.setItem(cacheKey, raw); } catch { /* The active list remains usable. */ }
   }
 
@@ -282,12 +390,24 @@ export default class Shellspace extends View {
     const seqAtStart = this.mutationSeq;
     cx.spawn(async (cx) => {
       try {
-        const payload = await this.command("list");
+        let payload = await this.boardCommand();
+        if (this.mutationSeq === seqAtStart) {
+          const legacy = shared(lookStoreKey);
+          const action = importLook(payload.pins, legacy);
+          if (action) {
+            try {
+              payload = await this.boardCommand(action);
+              setShared(lookStoreKey, null);
+            } catch {
+              // Read the board even if a legacy preference could not be imported yet.
+            }
+          }
+        }
         if (this.mutationSeq === seqAtStart) {
           this.accept(payload);
           this.listError = "";
         }
-        if (this.wasShown && !this.watch) this.ensureWatch(cx, true);
+        if (this.wasShown) this.ensureWatch(cx, true);
       } catch (e) {
         if (this.mutationSeq === seqAtStart) {
           this.listError = e instanceof Error ? e.message : String(e);
@@ -300,28 +420,50 @@ export default class Shellspace extends View {
     });
   }
 
-  mutate(cx, job) {
+  /** Sends one change after another. `action` is the same change for `close`, which hands over the unfinished ones. */
+  enqueue(action, send) {
+    const job = { action, send, started: false };
+    this.unfinished.push(job);
+    const previous = this.queue;
+    const sent = (async () => {
+      await previous;
+      if (this.closed) return new Promise(() => {}); // `close` handed it over, and nobody waits for the answer.
+      job.started = true;
+      try { return await send(); } finally { this.unfinished = this.unfinished.filter(item => item !== job); }
+    })();
+    this.queue = sent.then(() => {}, () => {});
+    return sent;
+  }
+
+  /** `done` gets the promise of `send` and updates the open drawer. */
+  mutate(cx, action, send, done) {
     if (checking()) return;
     const seq = ++this.mutationSeq;
     this.mutating++;
+    // Cleared by the click and not by the job, so the next job in the queue cannot hide a failure.
+    this.actionError = "";
+    const sent = this.enqueue(action, send);
+    let finish;
+    this.mutated = new Promise(resolve => { finish = resolve; });
     cx.spawn(async (cx) => {
       try {
-        this.actionError = "";
-        await job(seq, cx);
+        await done(sent, seq, cx);
       } catch (e) {
-        if (this.mutationSeq === seq) this.actionError = e instanceof Error ? e.message : String(e);
+        this.actionError = e instanceof Error ? e.message : String(e);
       } finally {
+        finish();
         this.mutating--;
         this.lastRefresh = null;
         cx.notify();
       }
     });
+    return sent;
   }
 
   pinPaths(cx, paths) {
     if (!paths?.length) return;
-    this.mutate(cx, async (mutation) => {
-      const payload = await this.command("add", paths);
+    this.mutate(cx, { op: "pin-files", paths }, () => this.command("add", paths), async (sent, mutation) => {
+      const payload = await sent;
       if (this.mutationSeq === mutation) this.accept(payload);
     });
   }
@@ -333,6 +475,10 @@ export default class Shellspace extends View {
     this.colorKey = null;
     this.confirmUnpinKey = null;
     this.actionError = "";
+    if (this.editor) {
+      this.finishNote(cx, (cx) => this.openPath(cx));
+      return;
+    }
     if (!this.pathOpen) {
       this.pathInput?.set_value("");
       this.pathSession++;
@@ -368,9 +514,9 @@ export default class Shellspace extends View {
     }
     this.pathSaving = session;
     cx.notify();
-    this.mutate(cx, async (seq, cx) => {
+    this.mutate(cx, { op: "pin-files", paths: [path] }, () => this.command("add", [path]), async (sent, seq, cx) => {
       try {
-        const payload = await this.command("add", [path]);
+        const payload = await sent;
         if (this.mutationSeq === seq) this.accept(payload);
         // A field opened again during the save belongs to the next path.
         if (this.pathOpen && this.pathSession === session) this.closePath(cx);
@@ -433,11 +579,11 @@ export default class Shellspace extends View {
   }
 
   reveal(row, cx) {
-    this.mutate(cx, async (seq) => {
+    this.mutate(cx, null, () => this.command("reveal", [row.path]), async (sent, seq) => {
       let error;
-      try { await this.command("reveal", [row.path]); } catch (e) { error = e; }
+      try { await sent; } catch (e) { error = e; }
       try {
-        const payload = await this.command("list");
+        const payload = await this.boardCommand();
         if (this.mutationSeq === seq) this.accept(payload);
       } catch (e) { error ??= e; }
       if (error) throw error;
@@ -493,8 +639,8 @@ export default class Shellspace extends View {
       this.renameSubmitting = false;
     }
     cx.notify();
-    this.mutate(cx, async (seq) => {
-      const payload = await this.command("remove", [target]);
+    this.mutate(cx, { op: "unpin", target }, () => this.command("remove", [target]), async (sent, seq) => {
+      const payload = await sent;
       if (this.mutationSeq === seq) this.accept(payload);
     });
   }
@@ -508,6 +654,10 @@ export default class Shellspace extends View {
     this.colorKey = null;
     this.confirmUnpinKey = null;
     this.actionError = "";
+    if (this.editor) {
+      this.finishNote(cx, (cx) => this.startRename(row, cx));
+      return;
+    }
     this.renamingKey = key;
     this.renamingOriginal = row.name;
     this.renameSubmitting = false;
@@ -551,9 +701,9 @@ export default class Shellspace extends View {
     this.renameSubmitting = true;
     const session = ++this.renameSession;
     cx.notify();
-    this.mutate(cx, async (seq) => {
+    this.mutate(cx, { op: "rename-pin", target, name: trimmed }, () => this.command("rename", [target, trimmed]), async (sent, seq) => {
       try {
-        const payload = await this.command("rename", [target, trimmed]);
+        const payload = await sent;
         if (this.mutationSeq === seq) this.accept(payload);
         if (this.renameSession === session && this.renamingKey === key) {
           this.renamingKey = null;
@@ -651,6 +801,9 @@ export default class Shellspace extends View {
       .child(this.menuItem("pin-ctx-rename-" + key, "Rename folder…", "square-pen", t, {
         onClick: (_e, cx) => this.startRename(row, cx),
       }))
+      .child(this.menuItem("pin-ctx-note-" + key, "New note here", "sticky-note", t, {
+        onClick: (e, cx) => { this.contextMenuKey = null; this.openNote(this.newNote(row.id), e, cx); },
+      }))
       .child(this.menuItem("pin-ctx-copy-" + key, "Copy path", "copy", t, {
         onClick: (_e, cx) => {
           this.contextMenuKey = null;
@@ -672,7 +825,7 @@ export default class Shellspace extends View {
   }
 
   colorPicker(row, key, t) {
-    const current = this.look.colors[lookKey(row)] ?? null;
+    const current = row.color ?? null;
     const swatch = (name, label, color) => h_flex().id(`pin-color-${name ?? "none"}-${key}`).size(22).flex_none()
       .items_center().justify_center().rounded(11).cursor_pointer().border_1()
       .border_color(current === name ? t.foreground : "#00000000").hover((s) => s.bg(t.hover))
@@ -715,7 +868,7 @@ export default class Shellspace extends View {
     const hover = (s) => s.bg(t.raised).text_color(t.foreground);
     return h_flex().id("pin-row-" + key).w_full().min_w(0).pl(8).pr(2).py(5).gap(8).rounded(6)
       .items_center().bg(t.hover).on_mouse_down("left", stop)
-      .child(icon(this.look.colors[lookKey(row)] ? "folder-filled" : "folder").size(14).flex_none().text_color(pinColors[this.look.colors[lookKey(row)]] ?? t.accent ?? t.foreground))
+      .child(icon(row.color ? "folder-filled" : "folder").size(14).flex_none().text_color(pinColors[row.color] ?? t.accent ?? t.foreground))
       .child(v_flex().flex_1().min_w(0).gap(1)
         .on_key_down((e, cx) => {
           if (e.key === "escape" || e.keystroke === "escape") {
@@ -727,7 +880,7 @@ export default class Shellspace extends View {
           .rounded(4).bg(t.input ?? t.background).border_1().border_color(t.accent ?? t.border)
           .child(Input.new(this.renameInput).flex_1().min_w(0).h_full().items_center()
             .text_size(12).text_color(t.foreground).accessibility_label("Rename folder")))
-        .child(div().min_w(0).truncate().text_size(11).text_color(t.dim).child(row.hint)))
+        .child(div().min_w(0).truncate().text_size(11).text_color(t.muted).child(row.hint)))
       .child(h_flex().flex_none().items_center().gap(2)
         .child(h_flex().id("pin-rename-save-" + key).size(24).flex_none().items_center().justify_center().rounded(5)
           .accessibility_label("Save name").tooltip("Save name").cursor_pointer()
@@ -751,15 +904,15 @@ export default class Shellspace extends View {
     const menuOpen = isFolder && this.contextMenuKey === key;
     const colorsOpen = isFolder && this.colorKey === key;
     const confirming = this.confirmUnpinKey === key;
-    const place = lookKey(row);
-    const color = isFolder ? pinColors[this.look.colors[place]] : null;
+    const place = key;
+    const color = isFolder ? pinColors[row.color] : null;
     const dragged = this.dragging === place && this.dragMoved;
     const hover = (s) => s.bg(t.raised).text_color(t.foreground);
     const newSpaceLabel = "New Herdr space in this folder";
     const rowEl = h_flex().id("pin-row-" + key).w_full().min_w(0).pl(8).pr(2).py(6).gap(8).rounded(6)
-      .items_center().when(menuOpen || colorsOpen || confirming || dragged, (el) => el.bg(t.hover))
+      .items_center().when(menuOpen || colorsOpen || confirming || dragged || (isFolder && this.noteDrag?.folder === row.id), (el) => el.bg(t.hover))
       .when(!menuOpen && !colorsOpen && !confirming && !dragged, (el) => el.hover((s) => s.bg(t.hover)))
-      .tooltip(row.path)
+      .when(!this.noteDrag, (el) => el.tooltip(row.path))
       .when(!isFolder, (el) => el.on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.copy(row, cx); }))
       .child(h_flex().id("pin-icon-" + key).size(24).mx(-5).flex_none().items_center().justify_center().rounded(5)
         .when(isFolder, (el) => el.cursor_pointer().accessibility_label("Folder color").tooltip("Change color")
@@ -769,15 +922,15 @@ export default class Shellspace extends View {
       .child(v_flex().flex_1().min_w(0).gap(1)
         .child(h_flex().min_w(0).child(div().id("pin-name-" + key).min_w(0).truncate().text_size(12.5).font_medium()
           .text_color(row.exists ? t.foreground : t.muted)
-          .when(isFolder, (el) => el.cursor_pointer().tooltip("Rename").hover((s) => s.underline())
+          .when(isFolder, (el) => el.cursor_pointer().when(!this.noteDrag, (name) => name.tooltip("Rename")).hover((s) => s.underline())
             .on_click((_e, cx) => { if (!this.justDragged()) this.startRename(row, cx); }))
           .child(row.name)))
         .child(row.exists
-          ? div().min_w(0).truncate().text_size(11).text_color(t.dim).child(row.hint)
+          ? div().min_w(0).truncate().text_size(11).text_color(t.muted).child(row.hint)
           : h_flex().items_center().gap(4).min_w(0).text_size(11)
             .child(div().flex_none().font_medium().text_color(t.blocked ?? t.dim).child("Missing"))
-            .child(div().flex_none().text_color(t.dim).child("·"))
-            .child(div().min_w(0).truncate().text_color(t.dim).child(row.hint))))
+            .child(div().flex_none().text_color(t.muted).child("·"))
+            .child(div().min_w(0).truncate().text_color(t.muted).child(row.hint))))
       .child(h_flex().flex_none().items_center().gap(2)
         .when(isFolder, (actions) => actions.child(button("pin-new-space-" + key, newSpaceLabel,
           row.exists ? newSpaceLabel : `${newSpaceLabel} (folder is missing)`)
@@ -823,8 +976,492 @@ export default class Shellspace extends View {
     const dragRow = div().id("pin-drag-" + key).w_full().when(dragged, (el) => el.cursor_grabbing())
       .on_mouse_down("left", () => { this.dragging = place; this.dragMoved = false; })
       .on_mouse_move((event, cx) => this.dragOver(row, event, cx))
+      .on_hover((hovered, cx) => { if (!hovered && isFolder) this.leaveNoteTarget(row.id, cx); })
       .child(node);
     return confirming ? [dragRow, this.unpinConfirmCard(row, key, t)] : [dragRow];
+  }
+
+  newNote(folder = null) {
+    return { id: null, folder, body: "", color: 0, pinned: false };
+  }
+
+  acceptNotes(notes) {
+    this.notes = notes;
+    if (this.noteDrag && !notes.some(note => note.id === this.noteDrag.id)) {
+      if (this.noteDrag.moved) this.draggedAt = Date.now();
+      this.noteDrag = null;
+    }
+    if (this.confirmNote && !notes.some(note => note.id === this.confirmNote.id)) this.confirmNote = null;
+    const edit = this.editor;
+    if (!edit || edit.note.id === null || this.noteSave) return;
+    const live = notes.find(note => note.id === edit.note.id);
+    if (edit.state.value() !== edit.was || edit.conflict) return;
+    if (!live) this.releaseNote(true);
+    else if (live.body !== edit.was) {
+      edit.was = live.body;
+      edit.state.set_value(live.body);
+      edit.state.set_selected_range({ start: live.body.length, end: live.body.length });
+    }
+  }
+
+  currentNote() {
+    const note = this.editor?.note;
+    return note && (this.notes.find(item => item.id === note.id) ?? note);
+  }
+
+  releaseNote(focusDrawer = false) {
+    const edit = this.editor;
+    if (!edit) return;
+    this.editor = null;
+    this.noteMenu = null;
+    if (this.confirmNote?.id === edit.note.id) this.confirmNote = null;
+    edit.state.blur();
+    edit.state.release();
+    if (focusDrawer) this.drawerFocus?.focus();
+  }
+
+  openNote(note, event, cx) {
+    if (this.justDragged() || this.noteSave || this.hiding) return;
+    const same = this.editor && note.id !== null && this.editor.note.id === note.id;
+    this.finishNote(cx, (cx) => {
+      if (same) return;
+      const live = note.id === null ? note : this.notes.find(item => item.id === note.id);
+      if (!live) return;
+      const state = TextareaState.new({ value: live.body, placeholder: "Write a note…", rows: 6 });
+      const y = event?.bounds?.y ?? event?.position?.y ?? 100;
+      const zoom = Number(settings()?.zoom) || 1;
+      const edit = this.editor = { note: live, was: live.body, state, top: y / zoom, entering: true, conflict: false, error: "" };
+      state.on("change", (_event, cx) => {
+        edit.error = "";
+        cx.notify();
+      });
+      state.set_selected_range({ start: live.body.length, end: live.body.length });
+      state.focus();
+      cx.timer.after(16, (cx) => {
+        if (this.editor !== edit) return;
+        edit.entering = false;
+        state.focus();
+        cx.notify();
+      });
+    });
+  }
+
+  // A second try can come after a first one that did save the note. `after` and the text of the first try find that note.
+  newNoteAction(edit, body) {
+    const { folder, color } = this.currentNote();
+    const { after, was } = edit.tried ?? { after: Math.max(0, ...this.notes.map(note => note.id)), was: body };
+    edit.tried = { after, was: body };
+    return { op: "note-add", folder, body, color, keep: true, after, was };
+  }
+
+  noteSaveAction() {
+    const edit = this.editor;
+    const body = edit?.state.value();
+    if (!edit || edit.deleting || body === edit.was || !body.trim()) return null;
+    const { id } = edit.note;
+    if (id === null) return this.newNoteAction(edit, body);
+    return { op: "note-edit", id, body, was: edit.was };
+  }
+
+  // Keeps the card open with a message, ready to type in.
+  holdNote(edit, message, cx) {
+    edit.error = message;
+    if (this.confirmNote?.id === edit.note.id) this.confirmNote = null;
+    cx.timer.after(16, (cx) => {
+      if (this.editor === edit) edit.state.focus();
+      cx.notify();
+    });
+    cx.notify();
+  }
+
+  finishNote(cx, next = (_cx) => {}, { hide = false, copy = false } = {}) {
+    if (this.noteSave || this.hiding || (this.editor?.conflict && !copy)) return;
+    const edit = this.editor;
+    if (edit?.deleting) {
+      // The answer decides if there is still a note to keep open.
+      const pending = this.noteSave = this.mutated;
+      this.hiding = hide;
+      cx.spawn(async (cx) => {
+        await pending;
+        this.noteSave = null;
+        this.hiding = false;
+        if (this.editor !== edit) this.finishNote(cx, next, { hide });
+        cx.notify();
+      });
+      cx.notify();
+      return;
+    }
+    let action = this.noteSaveAction();
+    if (copy) {
+      action = this.newNoteAction(edit, edit.state.value());
+      if (!action.body.trim()) return;
+    }
+    if (edit && edit.note.id !== null && !edit.state.value().trim()) {
+      this.holdNote(edit, "Write something first. Esc keeps the old text.", cx);
+      return;
+    }
+    if (!action) {
+      this.releaseNote(true);
+      next(cx);
+      cx.notify();
+      return;
+    }
+    this.hiding = hide;
+    edit.state.blur();
+    this.drawerFocus?.focus();
+    const seq = ++this.mutationSeq;
+    this.mutating++;
+    cx.notify();
+    edit.saving = action;
+    const pending = this.enqueue(action, async () => {
+      try {
+        const payload = await this.boardCommand(action);
+        // The card can take more text while this runs. That text continues the note that is now saved.
+        const { folder, color } = action;
+        if (action.op === "note-add") edit.note = { id: payload.saved, folder, body: action.body, color, pinned: false };
+        edit.was = action.body;
+        edit.conflict = edit.deleted = false;
+        return { payload };
+      } catch (error) {
+        return { error };
+      } finally {
+        edit.saving = null;
+      }
+    });
+    this.noteSave = pending;
+    cx.spawn(async (cx) => {
+      const { payload, error } = await pending;
+      this.noteSave = null;
+      this.hiding = false;
+      this.mutating--;
+      this.lastRefresh = null;
+      if (this.editor !== edit) return;
+      if (payload) {
+        const done = edit.state.value() === action.body;
+        if (done) this.releaseNote(true);
+        // A change queued during the save is not in this reply; its own reply has both. Until then only the text is new.
+        const saved = payload.notes.find(note => note.id === edit.note.id);
+        if (seq === this.mutationSeq || !saved) this.accept(payload);
+        else this.acceptNotes(this.notes.some(note => note.id === saved.id)
+          ? this.notes.map(note => note.id === saved.id ? { ...note, body: saved.body } : note) : [saved, ...this.notes]);
+        if (done) next(cx);
+      } else {
+        edit.conflict = error?.conflict === true || edit.conflict;
+        edit.deleted = error?.message?.includes("deleted") || edit.deleted;
+        this.holdNote(edit, error?.conflict ? "" : copy ? "Could not save the copy. Try again."
+          : "Could not save this note. Close it again to retry.", cx);
+      }
+      cx.notify();
+    });
+  }
+
+  closeDrawer(cx, after = () => {}) {
+    const { overlay, dockId } = props() ?? {};
+    this.finishNote(cx, () => {
+      this.pathInput?.blur();
+      this.renameInput?.blur();
+      if (dockId) run("layout.hide", { id: dockId });
+      else if (overlay) closeOverlay(overlay);
+      if (this.pane) run("pane.focus", { pane: this.pane });
+      after();
+    }, { hide: Boolean(overlay) });
+  }
+
+  noteEscape(event, cx) {
+    if (event.key !== "escape" && event.keystroke !== "escape") return false;
+    if (this.noteSave) { stop(event, cx); return true; }
+    if (this.noteDrag || this.dragging !== null) {
+      this.endDrag(cx, true);
+    } else if (this.editor) {
+      this.releaseNote(true);
+    } else {
+      return false;
+    }
+    stop(event, cx);
+    cx.notify();
+    return true;
+  }
+
+  noteFolder(note) {
+    return this.pins.find(pin => pin.kind === "folder" && pin.id === note.folder)?.name ?? "Global";
+  }
+
+  toggleNotePin(note, cx) {
+    this.noteMenu = null;
+    if (note.id === null) return;
+    const pinned = !note.pinned;
+    const changed = { ...note, pinned };
+    // An unpinned note goes back to its own place, which only the reply knows.
+    this.notes = pinned ? [changed, ...this.notes.filter(item => item.id !== note.id)]
+      : this.notes.map(item => item.id === note.id ? changed : item);
+    this.updateBoard({ op: "note-pin", id: note.id, pinned }, cx);
+  }
+
+  colorNote(note, color, cx) {
+    if (note.id === null) {
+      if (this.noteSave) return;
+      this.editor.note.color = color;
+      cx.notify();
+      return;
+    }
+    this.notes = this.notes.map(item => item.id === note.id ? { ...item, color } : item);
+    this.updateBoard({ op: "note-color", id: note.id, color }, cx);
+  }
+
+  requestDelete(note, cx) {
+    this.noteMenu = null;
+    if (note.id === this.editor?.note.id && this.editor.conflict) {
+      this.holdNote(this.editor, "This note changed. Choose what to keep first.", cx);
+      return;
+    }
+    this.confirmNote = this.confirmNote?.id === note.id ? null : note;
+    cx.notify();
+  }
+
+  deleteNote(note, cx) {
+    const edit = this.editor?.note.id === note.id ? this.editor : null;
+    if (this.noteSave || edit?.conflict) return;
+    this.confirmNote = null;
+    // Unsaved text goes with the note, so closing the card or the drawer now must not save it again.
+    if (edit) Object.assign(edit, { deleting: true, note });
+    // The row goes at once, so nobody can open a note that is about to disappear.
+    this.notes = this.notes.filter(item => item.id !== note.id);
+    // The list can hold newer text than the open card. The user chose to delete the text on the card.
+    const sent = this.updateBoard({ op: "note-delete", id: note.id, was: edit ? edit.was : note.body }, cx, (cx) => {
+      if (this.editor?.note.id === note.id) this.releaseNote(true);
+      cx.notify();
+    }, (error, cx) => {
+      const changed = "This note changed in the other Shellspace. Check it before you delete it.";
+      if (edit) edit.deleting = false;
+      if (!edit || this.editor !== edit) return error?.conflict ? changed : undefined;
+      edit.conflict = error?.conflict === true && edit.state.value() !== edit.was;
+      edit.deleted = edit.conflict && error.message.includes("deleted");
+      this.holdNote(edit, edit.conflict ? "" : error?.conflict ? changed : "Could not delete this note. Try again.", cx);
+      return "";
+    });
+    sent?.catch(() => { if (edit) edit.deleting = false; });
+  }
+
+  moveNoteDrag(event, folder, cx, anchor) {
+    const drag = this.noteDrag;
+    if (!drag || event.pressed_button !== "left") return;
+    if (!drag.moved && Math.hypot(event.position.x - drag.start.x, event.position.y - drag.start.y) < 4) return;
+    drag.moved = true;
+    const changed = drag.folder !== folder;
+    if (folder !== undefined) {
+      if (!changed) return;
+      drag.folder = folder;
+      drag.preview = drag.placement = null;
+    } else {
+      drag.folder = undefined;
+      const notes = drag.preview ?? this.notes;
+      const next = reorderNotes(notes, drag.id, anchor);
+      if (next === notes && !changed) return;
+      if (next !== notes) {
+        drag.preview = next;
+        drag.placement = { op: "note-place", id: drag.id, anchor,
+          after: notes.findIndex(note => note.id === drag.id) < notes.findIndex(note => note.id === anchor) };
+      }
+    }
+    cx.notify();
+  }
+
+  leaveNoteTarget(folder, cx) {
+    if (!this.noteDrag || this.noteDrag.folder !== folder) return;
+    this.noteDrag.folder = undefined;
+    cx.notify();
+  }
+
+  endNoteDrag(cx, cancel) {
+    const drag = this.noteDrag;
+    this.noteDrag = null;
+    if (drag.moved) this.draggedAt = Date.now();
+    if (!cancel && drag.folder !== undefined) {
+      this.notes = this.notes.map(note => note.id === drag.id ? { ...note, folder: drag.folder } : note);
+      this.updateBoard({ op: "note-move", id: drag.id, folder: drag.folder }, cx);
+    } else if (!cancel && drag.placement) {
+      this.notes = drag.preview;
+      this.updateBoard(drag.placement, cx);
+    }
+    cx.notify();
+  }
+
+  noteAction(id, name, glyph, color, hover, onClick) {
+    return button(id, name).cursor_pointer().text_color(color).hover((s) => s.bg(hover))
+      .on_click(onClick).child(icon(glyph).size(13));
+  }
+
+  paperPicker(note, key, t) {
+    return h_flex().w(132).px(8).py(7).justify_between().items_center().rounded(8)
+      .bg(t.popover ?? t.raised).border_1().border_color(t.border).shadow_md()
+      .children(papers.map(([name, color], index) => button("note-paper-" + key + "-" + index, name)
+        .rounded(12).cursor_pointer().border_1()
+        .border_color(note.color === index ? t.foreground : "#00000000").hover((s) => s.bg(t.hover))
+        .on_click((_e, cx) => {
+          this.noteMenu = null;
+          this.colorNote(note, index, cx);
+        })
+        .child(div().size(14).rounded(7).bg(color).border_1().border_color(paperEdges[index]))));
+  }
+
+  noteColorButton(note, key, t, ink = false) {
+    const menu = "note-colors-" + key;
+    // The popover needs the press itself; the wrapper keeps it from the row.
+    return div().size(24).on_mouse_down("left", stop)
+      .child(Popover.new(menu).anchor("top_left").open(this.noteMenu === menu)
+        .on_open_change((open, cx) => this.setNoteMenu(menu, open, cx))
+        .trigger(trigger(menu + "-button", "Note color").cursor_pointer()
+          .hover((s) => s.bg(ink ? "#211d221a" : t.raised))
+          .child(image("mods/shellspace/paper-" + note.color + ".svg").size(15)))
+        .content(this.paperPicker(note, key, t)));
+  }
+
+  setNoteMenu(menu, open, cx) {
+    if (open) this.noteMenu = menu;
+    else if (this.noteMenu === menu) this.noteMenu = null;
+    cx.notify();
+  }
+
+  noteConfirm(note, t) {
+    const action = (name, primary, click) => h_flex().id("note-delete-" + name.toLowerCase() + "-" + note.id)
+      .h(24).px(8).items_center().rounded(5).cursor_pointer().text_size(11.5)
+      .bg(primary ? t.solid ?? t.accent : t.raised)
+      .text_color(primary ? t.solid_foreground ?? t.background : t.foreground)
+      .hover((s) => s.opacity(0.85)).on_mouse_down("left", stop).on_click(click).child(name);
+    return v_flex().w_full().px(8).py(8).gap(8).rounded(6).bg(t.raised)
+      .border_1().border_color(t.border).on_mouse_down("left", stop)
+      .child(div().min_w(0).truncate().text_size(11.5).text_color(t.foreground).child("Delete this note?"))
+      .child(h_flex().justify_end().gap(6)
+        .child(action("Cancel", false, (_e, cx) => { this.confirmNote = null; cx.notify(); }))
+        .child(action("Delete", true, (_e, cx) => this.deleteNote(note, cx))));
+  }
+
+  noteRow(note, t, drawer) {
+    const key = "note-" + note.id;
+    const menu = key + "-menu";
+    const active = this.editor?.note.id === note.id;
+    const pin = note.pinned ? "Unpin" : "Pin";
+    const dragged = this.noteDrag?.id === note.id && this.noteDrag.moved;
+    const row = h_flex().id(key + "-row").w_full().min_w(0).pl(8).pr(2).py(6).gap(8).rounded(6)
+      .items_center().cursor_pointer()
+      .when(active || dragged, (el) => el.bg(t.selected ?? t.hover))
+      .when(!active && !dragged, (el) => el.hover((s) => s.bg(t.hover)))
+      .on_mouse_down("left", (event) => {
+        if (!this.noteSave) this.noteDrag = { id: note.id, start: event.position, row: event, moved: false };
+        this.notePress = event;
+      })
+      .on_mouse_down("right", (event) => { this.notePress = event; })
+      .on_mouse_move((event, cx) => this.moveNoteDrag(event, undefined, cx, note.id))
+      .on_click((event, cx) => this.openNote(note, this.notePress ?? event, cx))
+      .child(div().mx(-5).size(24).flex_none().child(this.noteColorButton(note, key, t)))
+      .child(v_flex().flex_1().min_w(0).gap(1)
+        .child(div().min_w(0).truncate().text_size(12.5).font_medium().child(noteFirstLine(note.body)))
+        .child(div().min_w(0).truncate().text_size(11).text_color(t.muted).child(this.noteFolder(note))))
+      .child(h_flex().flex_none().items_center().gap(2)
+        .child(this.noteAction(key + "-pin", pin, note.pinned ? "pin-filled" : "pin-outline", t.muted, t.raised,
+          (_e, cx) => this.toggleNotePin(note, cx)))
+        .child(this.noteAction(key + "-delete", "Delete note", "delete-note", t.dim, t.raised,
+          (_e, cx) => this.requestDelete(note, cx))));
+    const items = v_flex().w(156).p(4).gap(1).rounded(9).bg(t.popover ?? t.raised)
+      .border_1().border_color(t.border).shadow_md()
+      .child(this.menuItem(key + "-edit", "Edit", "square-pen", t, {
+        onClick: (event, cx) => {
+          this.noteMenu = null;
+          if (active) this.editor.state.focus();
+          else this.openNote(note, this.notePress ?? event, cx);
+        },
+      }))
+      .child(this.menuItem(key + "-pin-menu", pin, note.pinned ? "pin-filled" : "pin-outline", t, {
+        onClick: (_e, cx) => this.toggleNotePin(note, cx),
+      }))
+      .child(this.menuItem(key + "-delete-menu", "Delete…", "delete-note", t, {
+        onClick: (_e, cx) => this.requestDelete(note, cx),
+      }));
+    const node = Popover.new(menu).w_full().mouse_button("right").anchor("top_left")
+      .open(this.noteMenu === menu).on_open_change((open, cx) => this.setNoteMenu(menu, open, cx))
+      .trigger(row).content(items);
+    const nodes = [node];
+    if (this.confirmNote?.id === note.id && !active) nodes.push(this.noteConfirm(this.confirmNote, t));
+    if (active && !drawer) nodes.push(this.noteCard(t));
+    return nodes;
+  }
+
+  notesSection(t, drawer) {
+    const notes = this.noteDrag?.preview ?? this.notes;
+    return v_flex().w_full().mt(7).gap(2).flex_none()
+      // Edge to edge, like Herdr's line between Spaces and Agents.
+      .child(div().h(1).mx(-6).mb(4).flex_none().bg(t.border))
+      .child(h_flex().id("shellspace-notes-header").h(30).px(8).gap(6).items_center().rounded(6)
+        .when(this.noteDrag?.folder === null, (el) => el.bg(t.selected ?? t.hover))
+        .on_mouse_move((event, cx) => this.moveNoteDrag(event, null, cx))
+        .on_hover((hovered, cx) => { if (!hovered) this.leaveNoteTarget(null, cx); })
+        .child(div().font_semibold().text_size(12.5).child("Notes"))
+        .child(div().text_size(11.5).text_color(t.muted).child(this.loaded ? String(notes.length) : ""))
+        .child(div().flex_1())
+        .child(h_flex().id("shellspace-note-add").h(24).px(7).gap(4).items_center().rounded(5)
+          .cursor_pointer().accessibility_label("New note").text_size(12).text_color(t.muted)
+          .hover((s) => s.bg(t.hover).text_color(t.foreground))
+          .on_mouse_down("left", (event, cx) => { this.addPress = event; stop(event, cx); })
+          .on_click((event, cx) => this.openNote(this.newNote(), this.addPress ?? event, cx))
+          .child(icon("plus").size(12.5)).child("Note")))
+      .when(this.loaded && !notes.length, (el) => el.child(div().px(8).py(6).text_size(12).text_color(t.muted).child("No notes yet")))
+      .when(!drawer && this.editor?.note.id === null, (el) => el.child(this.noteCard(t)))
+      .children(notes.flatMap(note => this.noteRow(note, t, drawer)));
+  }
+
+  noteGeometry(drawer = 0) {
+    const edit = this.editor;
+    const body = edit.state.value();
+    // In a narrow window the card first gets narrower, then overlaps the drawer, but never leaves the screen.
+    const room = drawer && this.viewWidth ? this.viewWidth - inset : Infinity;
+    const width = Math.max(240, Math.min(300, room - drawer));
+    const lines = body.split("\n").reduce((sum, line) => sum + Math.max(1, Math.ceil(line.length / (width * 0.12))), 0);
+    const desired = Math.max(160, Math.min(420, 63 + 18 * lines + (edit.conflict || edit.error ? 58 : 0)));
+    const available = drawer && this.overlayHeight ? this.overlayHeight - inset * 2 : 420;
+    const height = Math.min(desired, Math.max(0, available));
+    const left = Math.max(inset, Math.min(drawer, room - width));
+    return { left, width, height, top: Math.max(inset, Math.min(edit.top, available + inset - height)) };
+  }
+
+  noteCard(t, drawer) {
+    const edit = this.editor;
+    const note = this.currentNote();
+    const key = "card-" + (note.id ?? "new");
+    const color = papers[note.color][1];
+    const { left, top, width, height } = this.noteGeometry(drawer);
+    const pin = note.pinned ? "Unpin" : "Pin";
+    const action = (name, glyph, click) => this.noteAction(key + "-" + glyph, name, glyph, ink, "#211d221a", click);
+    const recovery = (id, label, click) => h_flex().id(id).h(26).px(8).rounded(5).items_center()
+      .bg("#211d2214").cursor_pointer().font_medium().hover((s) => s.bg("#211d2226")).on_mouse_down("left", stop)
+      .on_click(click).child(label);
+    return v_flex().id("shellspace-" + key).relative().flex_none().h(height).p(8).gap(4).rounded(6)
+      .bg(color).text_color(ink).text_size(13)
+      .opacity(edit.entering ? 0 : 1).transition("opacity", { duration: 120, easing: "ease-out" })
+      .when(Boolean(drawer), (el) => el.absolute().left(left).top(top).w(width))
+      .when(!drawer, (el) => el.w_full())
+      .on_mouse_down("left", stop)
+      .on_key_down((event, cx) => this.noteEscape(event, cx))
+      .child(h_flex().h(24).flex_none().items_center().gap(2)
+        .child(this.noteColorButton(note, key, t, true))
+        .child(div().flex_1().min_w(0).px(3).truncate().text_size(11.5).child(this.noteFolder(note)))
+        .when(note.id !== null, (el) => el
+          .child(action(pin, note.pinned ? "pin-filled" : "pin-outline", (_e, cx) => this.toggleNotePin(note, cx)))
+          .child(action("Delete note", "delete-note", (_e, cx) => this.requestDelete(note, cx))))
+        .child(action("Close note", "close", (_e, cx) => this.finishNote(cx))))
+      .child(v_flex().flex_1().min_h(0).w_full().px(6)
+        .child(Textarea.new(edit.state).flex_1().min_h(0).w_full().bg(color).border_color(color)
+          .text_color(ink).text_size(13).accessibility_label("Note text")))
+      .when(Boolean(edit.conflict || edit.error), (el) => el.child(v_flex().px(6).pb(4).gap(6).flex_none().text_size(11.5)
+        .child(edit.error || (edit.deleted ? "This note was deleted in the other Shellspace."
+          : "This note changed in the other Shellspace."))
+        .when(edit.conflict, (el) => el.child(h_flex().gap(6)
+          .child(recovery(key + "-copy", "Save as a copy", (_e, cx) => this.finishNote(cx, undefined, { copy: true })))
+          .child(recovery(key + "-discard", "Discard mine", (_e, cx) => {
+            this.releaseNote(true);
+            cx.notify();
+          }))))))
+      .when(this.confirmNote?.id === note.id && note.id !== null, (el) =>
+        el.child(div().absolute().left(8).right(8).bottom(8).child(this.noteConfirm(this.confirmNote, t))));
   }
 
   newSpaceRow(t, overlay) {
@@ -832,11 +1469,11 @@ export default class Shellspace extends View {
       .items_center().rounded(6).cursor_pointer().text_color(t.foreground).hover((s) => s.bg(t.hover))
       .accessibility_label("New space").tooltip("New Herdr space in the current terminal's folder, or home")
       .on_mouse_down("left", stop)
-      .on_click(() => {
+      .on_click((_event, cx) => {
         // The drawer opens under the pointer: the second half of a double click on + is not a choice.
         if (Date.now() - this.openedAt < 400) return;
-        if (overlay) closeOverlay(overlay);
-        run("space.new");
+        if (overlay) this.closeDrawer(cx, () => run("space.new"));
+        else this.finishNote(cx, () => run("space.new"));
       })
       .child(icon("circle-plus").size(14).flex_none().text_color(t.muted))
       .child(div().flex_1().min_w(0).truncate().text_size(12.5).font_medium().child("New space"));
@@ -858,9 +1495,9 @@ export default class Shellspace extends View {
     const { bare, overlay, part, dockId, drawer } = props() ?? {};
     if (part === "top") return div().id("shellspace-top-drag").size_full();
     const t = /** @type {Record<string, `#${string}`>} */ (theme());
-    if (!checking() && this.dragging === null) this.look = parseLook(shared(lookStoreKey));
-    const rows = computePinRows(sortPins(this.pins, this.look.order), checking() ? "" : home());
+    const rows = computePinRows(this.pinPreview ?? this.pins, checking() ? "" : home());
     if (!checking()) {
+      if (drawer) this.viewWidth = (globalThis.window?.viewport_size?.().width ?? 0) / (Number(settings()?.zoom) || 1);
       const root = (bare || dockId) ? layout() : null;
       const dock = dockId && root ? findNode(root, dockId) : null;
       const panel = !dock && bare && root ? findNode(root, "panel") : null;
@@ -875,9 +1512,7 @@ export default class Shellspace extends View {
       }
       this.ensureWatch(cx, shown);
     }
-    const closeAction = dockId
-      ? () => run("layout.hide", { id: dockId })
-      : (!bare && overlay ? () => closeOverlay(overlay) : null);
+    const closeAction = dockId || (!bare && overlay) ? (_e, cx) => this.closeDrawer(cx) : null;
     const compactHeader = this.width < 245;
     const error = this.actionError || this.listError;
     const radius = drawer ? herdrRadius(checking() ? null : layout(), checking() ? {} : layoutOptions()) : 0;
@@ -896,7 +1531,7 @@ export default class Shellspace extends View {
         .when(bare, (el) => el.text_size(12.5))
         .child(icon("sticky-note").size(14).flex_none().text_color(t.muted))
         .child((bare ? div().font_medium() : div().font_semibold()).flex_none().child("Shellspace"))
-        .when(rows.length > 0, (el) => el.child(div().flex_none().text_size(11.5).text_color(t.dim).child(String(rows.length))))
+        .when(rows.length > 0, (el) => el.child(div().flex_none().text_size(11.5).text_color(t.muted).child(String(rows.length))))
         .child(div().flex_1())
         .child(this.pinMenu(t, compactHeader, Boolean(closeAction)))
         .when(Boolean(closeAction), (el) => el.child(button("shellspace-close", dockId ? "Hide Shellspace" : "Close Shellspace")
@@ -907,28 +1542,59 @@ export default class Shellspace extends View {
         .text_color(t.blocked ?? t.dim).child(error)))
       .child(div().flex_none().px(6).pt(12).child(this.newSpaceRow(t, bare || dockId ? null : overlay))
         .when(this.pathOpen && Boolean(this.pathInput), (el) => el.child(this.pathRow(t))))
-      .child(rows.length
-        ? v_flex().id("shellspace-list").on_window_mouse_up("left", (_e, cx) => this.endDrag(cx)).flex_1().min_h(0).overflow_y_scrollbar().mode("hover")
-          .px(6).pt(12).pb(10).gap(2).children(rows.flatMap((row) => this.row(row, t)))
-        : v_flex().flex_1().px(14).pt(24).pb(16).gap(8).items_start()
+      .child(v_flex().id("shellspace-list")
+        .on_window_mouse_up("left", (_e, cx) => this.endDrag(cx))
+        .on_window_mouse_move((event, cx) => {
+          if (event.pressed_button !== "left") this.endDrag(cx);
+          else if (this.noteDrag && !this.noteDrag.moved &&
+            Math.hypot(event.position.x - this.noteDrag.start.x, event.position.y - this.noteDrag.start.y) >= 4) {
+            this.noteDrag.moved = true;
+            cx.notify();
+          }
+        })
+        .flex_1().min_h(0).overflow_y_scrollbar().mode("hover")
+        .px(6).pt(12).pb(10).gap(2)
+        .children(rows.flatMap((row) => this.row(row, t)))
+        .when(!rows.length && this.notes.length > 0, (el) =>
+          el.child(div().px(8).py(4).text_size(12).text_color(t.muted).child("No pins yet")))
+        .when(this.loaded && !rows.length && !this.notes.length, (el) => el.child(v_flex().px(8).pt(12).pb(2).gap(8).items_start()
           .child(icon("sticky-note").size(18).text_color(t.dim))
           .child(div().text_size(13).font_medium().text_color(t.foreground).child("No pins yet"))
-          .child(div().text_size(12).text_color(t.dim)
+          .child(div().text_size(12).text_color(t.muted)
             .child("Pin folders or files to open them or copy their paths."))
           .child(h_flex().w_full().mt(4).gap(6).flex_wrap().items_center()
             .child(this.emptyAction("shellspace-empty-pin-folder", "Pin folder", "folder-plus", t, (_e, cx) => this.pickAndPin(cx, true)))
             .child(this.emptyAction("shellspace-empty-pin-file", "Pin file", "file", t, (_e, cx) => this.pickAndPin(cx, false)))
-            .child(this.emptyAction("shellspace-empty-pin-path", "Type a path", "square-pen", t, (_e, cx) => this.openPath(cx)))));
-    if (!drawer) return content;
+            .child(this.emptyAction("shellspace-empty-pin-path", "Type a path", "square-pen", t, (_e, cx) => this.openPath(cx))))))
+        .child(this.notesSection(t, drawer)));
+    if (!drawer) return content.on_key_down((event, cx) => this.noteEscape(event, cx));
     // Starts off the left edge; the first layout sets drawerIn and it slides in.
     return div().id("shellspace-drawer").size_full().overflow_hidden()
       .track_focus(this.drawerFocus)
-      .on_key_down((e) => { if (e.key === "escape" || e.keystroke === "escape") closeOverlay(overlay); })
-      .child(div().id("shellspace-drawer-card").absolute().top(inset).bottom(inset).w(drawer - inset * 2)
-        .left(this.drawerIn ? inset : -drawer).transition("left", { duration: 180, easing: "ease-out" })
-        .on_mouse_down("left", stop)
-        // The second half of a double click on + can land before the card does.
-        .on_mouse_down_out(() => { if (Date.now() - this.openedAt >= 400) closeOverlay(overlay); })
-        .child(content));
+      .on_size_change(({ height }, cx) => {
+        if (height > 0 && this.overlayHeight !== height) {
+          this.overlayHeight = height;
+          cx.notify();
+        }
+      })
+      .on_key_down((event, cx) => {
+        if (!this.noteEscape(event, cx) && (event.key === "escape" || event.keystroke === "escape")) this.closeDrawer(cx);
+      })
+      .when(!this.hiding, (root) => root
+        .child(div().id("shellspace-drawer-card").absolute().top(inset).bottom(inset).w(drawer - inset * 2)
+          .left(this.drawerIn ? inset : -drawer).transition("left", { duration: 180, easing: "ease-out" })
+          .on_mouse_down("left", stop)
+          .on_mouse_down_out((event, cx) => {
+            if (Date.now() - this.openedAt < 400) return;
+            if (this.editor) {
+              const { left, top, width, height } = this.noteGeometry(drawer);
+              const zoom = Number(settings()?.zoom) || 1;
+              const { x, y } = event.position;
+              if (x >= left * zoom && x < (left + width) * zoom && y >= top * zoom && y < (top + height) * zoom) return;
+            }
+            this.closeDrawer(cx);
+          })
+          .child(content))
+        .when(Boolean(this.editor), (el) => el.child(this.noteCard(t, drawer))));
   }
 }

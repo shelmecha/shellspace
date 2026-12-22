@@ -43,7 +43,7 @@ export function patchLayoutObject(layout) {
   return layout;
 }
 
-const openDrawer = 'openOverlay({ mod: "shellspace", kind: "window", key: "shellspace-drawer", frame: "none", at: { x: 0, y: 0 }, width: Math.max(336, width) + 24, height: 1, props: { drawer: Math.max(336, width) } });';
+const openDrawer = 'openOverlay({ mod: "shellspace", kind: "window", key: "shellspace-drawer", frame: "none", at: { x: 0, y: 0 }, width: Math.max(336, width) + 364, height: 1, props: { drawer: Math.max(336, width), pane: panes().find(pane => pane.focused && !pane.mod)?.pane } });';
 
 function replace(source, pattern, substitute, label = "sheet-side") {
   if (!pattern.test(source)) throw new Error(`Unsupported ${label} source near ${pattern.source}`);
@@ -95,7 +95,8 @@ export function patchSheetSideSource(source) {
     );
   }
 
-  source = dropUnusedSvgImport(source);
+  source = dropUnusedSvgImport(source).replace(/import\s*\{([^}]+)\}(\s*from\s*"herdr";)/,
+    (line, names, from) => /\bpanes\b/.test(names) ? line : "import { panes, " + names.trimStart() + "}" + from);
 
   source = source.replace(
     /openOverlay\(\{\s*mod:\s*"sheet-side",/g,

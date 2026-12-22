@@ -57,6 +57,9 @@ Press **F6** on the board to configure **Copy on highlight** and **Paste on righ
 | Open a folder in PowerShell | <kbd>Enter</kbd> in Favorites or <kbd>O</kbd> |
 | Add, edit or remove a favorite | <kbd>F</kbd> · <kbd>E</kbd> · <kbd>R</kbd> |
 | Add, edit or delete a note | <kbd>N</kbd> · <kbd>M</kbd> or <kbd>Enter</kbd> in Notes · <kbd>D</kbd> |
+| Pin a note to the top, or unpin it | <kbd>P</kbd> |
+| Reorder notes or favorites | <kbd>Shift</kbd> + arrow keys in either pane |
+| Move a note | Drag its top row beside another note or onto a favorite |
 | Enlarge a note while editing | Click Expand or press <kbd>Ctrl</kbd> + <kbd>E</kbd> |
 | Sticky note clipboard options | <kbd>F6</kbd> on the board |
 | Save or confirm · cancel | <kbd>Ctrl</kbd> + <kbd>S</kbd> · <kbd>Esc</kbd> |
@@ -66,9 +69,22 @@ Press **F6** on the board to configure **Copy on highlight** and **Paste on righ
 
 Run `./herdr/install.ps1` from this checkout to wire the `+` button beside **Spaces** in Herdr Desktop to open Shellspace (removing any earlier footer or top-toolbar sticky-note button). Click it to slide Shellspace open as a drawer on the left. Click anywhere outside the drawer, or press `Esc`, to close it. Choose **New space** at the top to create a space without picking a pin. It starts in the current terminal's folder, or your home folder if no terminal is open. The drawer then closes. `Ctrl+Shift+N` and the tab bar `+` menu also create one.
 
-The drawer keeps one list across spaces. Use **+ Pin** to pin a folder or file. Choose **Type a path…** there to type or paste a full path instead of browsing. Click the **circled plus** on a pinned folder to create a new local Herdr space in that folder. You can also open a folder or reveal a file in File Explorer, copy its path or unpin it. Drag a row to reorder the list. Click a folder's icon to choose its color, or its name to rename it. Right-click for the other actions. Order and colors apply in Herdr only. The drawer's corners follow the corners in your Herdr layout. Missing items stay listed until you unpin them. Pinned folders and Favorites are the same list. Unpinning a folder moves its notes to Global. The CLI offers `shellspace pin`, `ls` and `unpin`.
+The drawer keeps one list across spaces. Use **+ Pin** to pin a folder or file. Choose **Type a path…** there to type or paste a full path instead of browsing. Click the **circled plus** on a pinned folder to create a new local Herdr space in that folder. You can also open a folder or reveal a file in File Explorer, copy its path or unpin it. Drag a row to reorder the list. Click a folder's icon to choose its color, or its name to rename it. Right-click for the other actions. The Windows app shows the same order and colors. The drawer's corners follow the corners in your Herdr layout. Missing items stay listed until you unpin them. Pinned folders and Favorites are the same list. Unpinning a folder moves its notes to Global. The CLI offers `shellspace pin`, `ls` and `unpin`.
 
 The installer uses `dist/Shellspace.exe` when built. Otherwise the window uses Node.js 22.5+ with its built-in SQLite module. See the [offline guide](docs/guide.md#pinned-files-and-folders) for the headless commands.
+
+### Sticky notes in the Herdr drawer
+
+The drawer lists every sticky note under **Notes**, below the pins. Each row shows a sticky-note icon in the paper color, the note's first line and its folder. Both versions use the same board, so a change in one appears in the other within a few seconds.
+
+- **Open a note:** click its row. It opens as a card to the right of the drawer, ready to type. Clicking away or opening another note saves it. <kbd>Esc</kbd> discards the edit.
+- **Add a note:** choose **+ Note**, or right-click a folder and choose **New note here**.
+- **Change the paper color:** click the sticky-note icon.
+- **Pin a note:** use the pin on its row. Pinned notes stay at the top, newest pin first.
+- **Move a note:** drag it to reorder, or drop it on a folder. Drop it on **Notes** to move it to Global.
+- **Delete a note:** click the trash icon, or right-click the row. Shellspace asks first.
+
+If the same note changed in the Windows app, the card stays open and offers **Save as a copy** or **Discard mine**.
 
 ### Save from File Explorer (build from source)
 

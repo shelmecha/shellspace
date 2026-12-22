@@ -12,12 +12,14 @@ import { bindNoteFormatting, styledNote } from "./formatting";
 import { bindClipboardFeedback, copyHighlight, copyKeyboardHighlight, rightClickPaste, type NoteClipboard } from "./note-clipboard";
 
 export type BoardState = {
-  folders: { id: number; name: string; path: string }[];
-  notes: { id: number; body: string; color: number; width?: number | null; height?: number | null }[];
+  folders: { id: number; name: string; path: string; color?: string | null }[];
+  notes: { id: number; body: string; color: number; pinned?: number; width?: number | null; height?: number | null }[];
   folderId: number | null;
   noteId: number | null;
   focus: "folders" | "notes";
   message: string;
+  /** A mouse drag is running. A redraw ends it. */
+  busy?: boolean;
 };
 
 export type InlineNote = {
@@ -45,6 +47,12 @@ const palette = {
   selected: "#252525",
 };
 
+// The same hex values as the folder colors in the Herdr drawer (pins.js).
+const folderPaint: Record<string, string> = {
+  red: "#d9534a", orange: "#cc7317", yellow: "#a8860f", green: "#3f9558",
+  blue: "#3b7fd1", purple: "#8465d4", pink: "#cc5490",
+};
+
 function divider(width: number): number {
   return Math.min(30, Math.max(23, Math.floor(width / 4)));
 }
@@ -63,8 +71,8 @@ type Row = { cards: Card[]; height: number };
 const minCardWidth = 6;
 const minCardHeight = 3;
 const selectedBadge = " * Selected ";
+const pinnedBadge = "Pinned";
 const folderActions = [["O Launch PowerShell", "o"], ["E Edit", "e"], ["R Remove", "r"]];
-const noteActions = [["M Edit note", "m"], ["D Delete", "d"]];
 
 function boardGeometry(state: BoardState, width: number, height: number) {
   const count = columns(width);
@@ -172,15 +180,15 @@ export function board(
   clipboard?: NoteClipboard,
 ): BoxRenderable {
   const { width, height } = ctx;
-  let resizing = false;
+  state.busy = false;
   let inlineWidth = 0;
   const root = new BoxRenderable(ctx, {
     width, height, backgroundColor: palette.canvas, overflow: "hidden",
     onMouseDown(event) {
-      if (inline && event.button === 0 && !resizing) act("blur");
+      if (inline && event.button === 0 && !state.busy) act("blur");
     },
     onMouseScroll(event) {
-      if (resizing) return;
+      if (state.busy) return;
       const direction = event.scroll?.direction;
       if (direction === "up" || direction === "down") act(direction);
     },
@@ -259,7 +267,7 @@ export function board(
   const hasNote = state.notes.some(({ id }) => id === state.noteId);
   const folderFocus = state.focus === "folders";
   const enter = folderFocus ? folder && "Enter Launch" : hasNote && "Enter Edit note";
-  const navigation = "Tab Switch pane  Arrows Move";
+  const navigation = "Tab Switch pane  Arrows Move" + (width < 100 ? "" : "  Shift+Arrows Reorder");
   const actionWidth = "Enter Edit note".length;
   const actionX = width - actionWidth - 1;
   if (inline) {
@@ -292,17 +300,26 @@ export function board(
   button("+ Note  N", width - 12, 3, "n", true, true);
   if (clipboard && !inline) button("F6 Clipboard", width - 13, 2, "f6");
 
-  function folderRow(name: string, id: number, y: number, rows: number, selected: boolean) {
+  const folderRows: { id: number; row: BoxRenderable; target(on: boolean): void }[] = [];
+  function folderRow(name: string, id: number, y: number, rows: number, selected: boolean, color?: string | null) {
     const active = selected && folderFocus;
+    const fill = selected ? (active ? palette.selected : "#171717") : palette.canvas;
+    const ink = active ? palette.text : palette.muted;
     const row = new BoxRenderable(ctx, {
       position: "absolute", left: 1, top: y, width: split - 2, height: rows,
       overflow: "hidden",
-      backgroundColor: selected ? (active ? palette.selected : "#171717") : palette.canvas,
+      backgroundColor: fill,
       onMouseDown: click("folder", id),
     });
     label(row, active ? "›" : selected ? "·" : " ", 0, 0, 1, palette.text);
-    label(row, name, 2, 0, split - 5, active ? palette.text : palette.muted, { height: rows });
+    const paint = color && folderPaint[color];
+    if (paint) label(row, Array(rows).fill("▌").join("\n"), 1, 0, 1, paint, { height: rows });
+    const title = label(row, name, 2, 0, split - 5, ink, { height: rows })!;
     root.add(row);
+    folderRows.push({ id, row, target(on) {
+      row.backgroundColor = on ? palette.selected : fill;
+      title.fg = on ? palette.focus : ink;
+    } });
   }
 
   folderRow("Global board", 0, 5, 1, state.folderId === null);
@@ -328,7 +345,7 @@ export function board(
     let end = start;
     while (end < items.length && y + items[end].rows <= firstY + capacity) {
       const item = items[end];
-      folderRow(item.name, item.id, y, item.rows, end === selected);
+      folderRow(item.name, item.id, y, item.rows, end === selected, item.color);
       y += item.rows;
       end++;
     }
@@ -341,6 +358,40 @@ export function board(
   } else {
     const mounted = new Map<number, ReturnType<typeof mountCard>>();
     const pager = label(root, "", boardX, bodyEnd - 1, boardWidth, palette.muted)!;
+    const dropBar = new BoxRenderable(ctx, {
+      position: "absolute", width: 1, visible: false, shouldFill: false,
+      border: ["left"], borderStyle: "heavy", borderColor: palette.text,
+    });
+    root.add(dropBar);
+
+    // A dragged note goes into another folder, or beside a visible note of its own group.
+    function dropAt(note: Note, x: number, y: number) {
+      const inside = ({ row }: (typeof folderRows)[number]) =>
+        x >= row.x && x < row.x + row.width && y >= row.y && y < row.y + row.height;
+      const folder = folderRows.find(inside);
+      if (folder) return folder.id === (state.folderId ?? 0) ? undefined : { folder };
+      if (x <= split || y < gridY || y >= bodyEnd) return;
+      const group = [...mounted.values()].filter(entry =>
+        entry.card.visible && entry.note.id > 0 && !entry.note.pinned === !note.pinned);
+      const tops = group.map(({ card }) => card.y);
+      const top = Math.max(...tops.filter(value => value <= y), Math.min(...tops));
+      const center = (card: BoxRenderable) => card.x + card.width / 2;
+      const { card, note: anchor } = group.filter(({ card }) => card.y === top).reduce((best, entry) =>
+        Math.abs(center(entry.card) - x) < Math.abs(center(best.card) - x) ? entry : best);
+      const after = x >= center(card);
+      const order = state.notes.map(({ id }) => id);
+      const gap = order.indexOf(anchor.id) + Number(after) - order.indexOf(note.id);
+      return gap === 0 || gap === 1 ? undefined : { card, anchor: anchor.id, after };
+    }
+
+    function showDrop(drop?: ReturnType<typeof dropAt>) {
+      for (const entry of folderRows) entry.target(entry === drop?.folder);
+      dropBar.visible = !!drop?.card;
+      if (!drop?.card) return;
+      dropBar.left = drop.after ? drop.card.x + drop.card.width : drop.card.x - 1;
+      dropBar.top = drop.card.y;
+      dropBar.height = drop.card.height;
+    }
 
     function updateGrid(preview?: Size & { id: number }) {
       const { rows, capacity, overflow } = cardRows(state.notes, geometry, preview);
@@ -384,12 +435,13 @@ export function board(
       const repaint: (() => void)[] = [];
       let pressed: InlineNote["dragStart"];
       let drag: (Size & { x: number; y: number }) | undefined;
+      let moving = false;
       const card = new BoxRenderable(ctx, {
         position: "absolute", overflow: "hidden", backgroundColor: color,
         onMouseOver: hover,
         onMouseOut: hover,
         onMouseDown(event) {
-          if (event.button !== 0 || resizing) return;
+          if (event.button !== 0 || state.busy) return;
           event.stopPropagation();
           event.preventDefault();
           if (!atGrip(event)) {
@@ -398,16 +450,42 @@ export function board(
           }
           // OpenTUI captures the pressed renderable on the first drag event.
           drag = { x: event.x, y: event.y, width: card.width, height: card.height };
-          resizing = true;
+          state.busy = true;
           hover(event);
         },
         onMouseDrag(event) {
-          if (!drag || event.button !== 0) return;
+          if (event.button !== 0 || card.isDestroyed) return;
+          // The top row moves the note. A one-cell slip there is still a click.
+          if (pressed?.y === -1 && !draft && !state.busy) {
+            const slip = Math.abs(event.x - card.x - 2 - pressed.x);
+            if (event.y === card.y && slip < 2) return;
+            pressed = undefined;
+            moving = state.busy = true;
+            card.opacity = 0.6;
+            for (const entry of mounted.values()) entry.hover(event);
+          }
+          if (moving) {
+            event.stopPropagation();
+            showDrop(dropAt(note, event.x, event.y));
+            return;
+          }
+          if (!drag) return;
           event.stopPropagation();
           updateGrid({ id: note.id, ...dragSize(drag, event) });
         },
         onMouseUp(event) {
-          if (event.button !== 0) return;
+          if (event.button !== 0 || card.isDestroyed) return;
+          if (moving) {
+            event.stopPropagation();
+            const drop = dropAt(note, event.x, event.y);
+            moving = state.busy = false;
+            card.opacity = 1;
+            showDrop();
+            hover(event);
+            if (drop?.folder) act("move", note.id, drop.folder.id);
+            else if (drop) act("place", note.id, drop.anchor, Number(drop.after));
+            return;
+          }
           if (pressed) {
             event.stopPropagation();
             const start = pressed;
@@ -425,7 +503,7 @@ export function board(
             size.height = Math.min(size.height, cardRows(state.notes, geometry, { id: note.id, ...size }).capacity);
           }
           drag = undefined;
-          resizing = false;
+          state.busy = false;
           hover(event);
           if (size.width === start.width && size.height === start.height) {
             updateGrid();
@@ -448,6 +526,8 @@ export function board(
 
       const marker = !draft && note.id === state.noteId && !folderFocus
         ? label(card, "*", 0, 0, 1, palette.text, { bold: true, bg: paperInk }) : undefined;
+      const pin = !draft && note.pinned ? label(card, "", 0, 0, 1, paperInk) : undefined;
+      const handle = draft ? undefined : label(card, "", 0, 0, 3, paperInk);
       function cardButton(parent: BoxRenderable, title: string, activate: () => void,
         options: {attributes?: number; fill?: string; tint?: number; top?: number} = {}) {
         let held = false;
@@ -464,7 +544,7 @@ export function board(
             control.backgroundColor = options.fill ?? paperShade(color);
           },
           onMouseDown(event) {
-            if (event.button !== 0 || resizing) return;
+            if (event.button !== 0 || state.busy) return;
             event.stopPropagation();
             event.preventDefault();
             held = true;
@@ -610,13 +690,15 @@ export function board(
 
       function hover(event: MouseEvent) {
         const inside = contains(event);
-        if (!inside) pressed = undefined;
-        grip.content = drag || (inside && !resizing) ? "┘" : "";
+        // A fast drag from the top row can leave the card before its first drag event.
+        if (!inside && pressed?.y !== -1) pressed = undefined;
+        grip.content = drag || (inside && !state.busy) ? "┘" : "";
+        if (handle) handle.content = moving || (inside && !state.busy) ? "═══" : "";
       }
 
-      function move({ left, top, width, height }: Card) {
-        card.left = boardX + left;
-        card.top = gridY + top;
+      function move({ left: x, top: y, width, height }: Card) {
+        card.left = boardX + x;
+        card.top = gridY + y;
         card.width = width;
         card.height = height;
         if (done && closeNote && overflowButton && source && colorMenu && swatches && toolbar) {
@@ -643,11 +725,24 @@ export function board(
           colorMenu.width = swatchWidth * swatches.length;
           swatches.forEach((place, index) => place(index * swatchWidth, 0, swatchWidth));
         }
+        let left = 1;
+        let right = width - 1;
         if (marker) {
-          const badge = width >= selectedBadge.length + 2 ? selectedBadge : "*";
+          const badge = width >= selectedBadge.length + 2 + 2 * Number(!!pin) ? selectedBadge : "*";
           marker.left = Number(width > minCardWidth);
           marker.width = badge.length;
           if (marker.plainText !== badge) marker.content = badge;
+          left = marker.left + badge.length;
+        }
+        if (pin) {
+          const badge = right - left - 1 - pinnedBadge.length >= 0 ? pinnedBadge : "↑";
+          pin.left = right -= badge.length;
+          pin.width = badge.length;
+          if (pin.plainText !== badge) pin.content = badge;
+        }
+        if (handle) {
+          handle.visible = right - left >= 5;
+          handle.left = left + Math.floor((right - left - 3) / 2);
         }
         body.width = width - 4;
         body.height = height - 2;
@@ -659,7 +754,7 @@ export function board(
 
       move(placement);
       root.add(card);
-      return { card, move };
+      return { card, note, move, hover };
     }
 
     updateGrid();
@@ -683,10 +778,10 @@ export function board(
   }
   if (footerRows === 2) x = 1;
   else x++;
-  for (const [title, action] of noteActions) {
+  const pinTitle = state.notes.find(({ id }) => id === state.noteId)?.pinned ? "P Unpin" : "P Pin";
+  for (const [title, action] of [["M Edit note", "m"], ["D Delete", "d"], [pinTitle, "p"]]) {
     x += button(title, x, height - 1, action, hasNote) + footerGap;
   }
-  button("F5 Refresh", x + 1, height - 1, "f5");
   button("Q Quit", width - 7, height - 1, "q");
   return root;
 }

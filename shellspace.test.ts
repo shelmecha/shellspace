@@ -1,9 +1,9 @@
 import {test, expect} from "bun:test"
-import {mkdtempSync, rmSync} from "node:fs"
+import {mkdirSync, mkdtempSync, rmSync} from "node:fs"
 import {tmpdir} from "node:os"
 import {join} from "node:path"
 import {createTestRenderer} from "@opentui/core/testing"
-import {readFavorites, request} from "./backend"
+import {readBoard, request} from "./backend"
 import {mount} from "./main"
 import {TextareaRenderable} from "@opentui/core"
 
@@ -70,11 +70,11 @@ test("shows an external folder pin after the active draft closes", () => isolate
     await t.flush()
     const draft = t.renderer.currentFocusedRenderable
     send({op:"pin-file",path:tmp,name:"Explorer folder"})
-    app.refreshFavorites(() => readFavorites(tmp))
+    app.refreshBoard(() => readBoard(tmp))
     expect(app.state.folders).toEqual([])
     expect(t.renderer.currentFocusedRenderable).toBe(draft)
     app.act("cancel")
-    app.refreshFavorites(() => readFavorites(tmp))
+    app.refreshBoard(() => readBoard(tmp))
     await t.flush()
     expect(app.state.folders[0]?.path).toBe(tmp)
     expect(t.captureCharFrame()).toContain("Explorer folder")
@@ -529,16 +529,150 @@ test("external rename and unpin of the selected folder refresh without crashing"
     const app = mount(t.renderer,send)
     app.act("folder",id)
     send({op:"rename-pin",target:"folder:" + id,name:"Renamed outside"})
-    app.refreshFavorites(() => readFavorites(tmp))
+    app.refreshBoard(() => readBoard(tmp))
     await t.flush()
     expect(app.state.folders[0]?.name).toBe("Renamed outside")
     expect(app.state.folderId).toBe(id)
     send({op:"note",folder:id,body:"Kept",color:0})
     send({op:"unpin",target:"folder:" + id})
-    app.refreshFavorites(() => readFavorites(tmp))
+    app.refreshBoard(() => readBoard(tmp))
     await t.flush()
     expect(app.state.folders).toEqual([])
     expect(app.state.folderId).toBeNull()
     expect(app.state.notes[0]?.body).toBe("Kept")
+  } finally { await t.dispose() }
+}), 15000)
+
+test("pin, reorder and drag notes with the keyboard and mouse", () => isolated(async tmp => {
+  const writes: string[] = []
+  const send = (data:object) => {
+    const {op} = data as {op:string}
+    if (op !== "load") writes.push(op)
+    return request(data,tmp)
+  }
+  const folder = send({op:"pin-files",paths:[tmp]}).saved!
+  for (const body of ["Four","Three","Two","One"]) send({op:"note-add",folder:null,body,color:0})
+  const t = await createTestRenderer({width:80,height:24,enableMouseMovement:true})
+  try {
+    const app = mount(t.renderer,send)
+    const {state} = app
+    const order = () => state.notes.map(n => n.body).join(" ")
+    const frame = async () => { await t.flush(); return t.captureCharFrame().split("\n") }
+    // The cards start at columns 25 and 53, and rows 5 and 12.
+    app.act("note",state.notes[0].id)
+    expect((await frame())[23]).toContain("P Pin")
+    writes.length = 0
+
+    t.mockInput.pressArrow("right",{shift:true})
+    await t.flush()
+    expect(order()).toBe("Two One Three Four")
+    t.mockInput.pressArrow("down",{shift:true})
+    await t.flush()
+    expect(order()).toBe("Two Three Four One")
+    t.mockInput.pressArrow("down",{shift:true})
+    await t.flush()
+    expect(writes).toEqual(["note-place","note-place"])
+
+    t.mockInput.pressKey("p")
+    let lines = await frame()
+    expect(order()).toBe("One Two Three Four")
+    expect(lines[5].slice(25,51)).toContain("Pinned")
+    expect(lines[23]).toContain("P Unpin")
+    // A pinned note cannot leave the top group, and other notes cannot enter it.
+    t.mockInput.pressArrow("right",{shift:true})
+    t.mockInput.pressArrow("right")
+    t.mockInput.pressArrow("left",{shift:true})
+    await t.flush()
+    expect(state.notes.find(n => n.id === state.noteId)!.body).toBe("Two")
+    expect(order()).toBe("One Two Three Four")
+    expect(writes).toEqual(["note-place","note-place","note-pin"])
+
+    // Drag "Four" by its top row to the left half of "Two".
+    await t.mockMouse.pressDown(60,12)
+    await t.mockMouse.moveTo(58,5)
+    lines = await frame()
+    expect(lines[5][52]).toBe("┃")
+    expect(state.busy).toBe(true)
+    // A change from Herdr waits until the drag ends.
+    request({op:"note-color",id:state.notes[0].id,color:3},tmp)
+    app.refreshBoard(() => readBoard(tmp))
+    expect(state.notes[0].color).toBe(0)
+    await t.mockMouse.release(58,5)
+    await t.flush()
+    expect(order()).toBe("One Four Two Three")
+    expect((await frame())[5]).not.toContain("┃")
+    expect(state).toMatchObject({busy:false,focus:"notes",noteId:state.notes[1].id})
+
+    // Escape and a drop outside the notes leave everything in place. A small slip still opens the note.
+    writes.length = 0
+    await t.mockMouse.pressDown(60,12)
+    await t.mockMouse.moveTo(30,14)
+    t.mockInput.pressEscape()
+    await new Promise(done => setTimeout(done,60))
+    await t.mockMouse.release(30,14)
+    await t.mockMouse.drag(60,12,60,1)
+    await t.flush()
+    expect(writes).toEqual([])
+    expect(t.renderer.currentFocusedEditor).toBeNull()
+    await t.mockMouse.drag(60,12,61,12)
+    await t.flush()
+    expect(t.renderer.currentFocusedEditor).toBeInstanceOf(TextareaRenderable)
+    app.act("cancel")
+
+    // Drop on a favorite. An unsaved edit in another note is saved first.
+    app.act("inline",state.notes[1].id,0,0)
+    await t.flush()
+    await t.mockInput.typeText("Edited ")
+    await t.mockMouse.drag(60,12,6,7)
+    await t.flush()
+    expect(writes).toEqual(["note","note-move"])
+    expect(order()).toBe("One Edited Four Two")
+    app.act("folder",folder)
+    expect(order()).toBe("Three")
+    await t.flush()
+    await t.mockMouse.drag(30,5,6,5)
+    await t.flush()
+    expect(order()).toBe("")
+    app.act("folder",0)
+    expect(order()).toBe("One Edited Four Two Three")
+
+    // The stored order is the same one the Herdr drawer reads.
+    expect(readBoard(tmp).notes.map(n => n.body)).toEqual(["One","Edited Four","Two","Three"])
+  } finally { await t.dispose() }
+}), 20000)
+
+test("folder order and colors match the shared board, and notes from Herdr appear by themselves", () => isolated(async tmp => {
+  const send = (data:object) => request(data,tmp)
+  const paths = ["one","two","three"].map(name => { mkdirSync(join(tmp,name)); return join(tmp,name) })
+  for (const path of paths) send({op:"pin-files",paths:[path]})
+  const t = await createTestRenderer({width:80,height:24})
+  try {
+    const app = mount(t.renderer,send)
+    const names = () => app.state.folders.map(f => f.name).join(" ")
+    const [first] = app.state.folders
+    const before = names()
+    app.act("folder",first.id)
+    await t.flush()
+    t.mockInput.pressArrow("up",{shift:true})
+    await t.flush()
+    expect(names()).toBe(before)
+    t.mockInput.pressArrow("down",{shift:true})
+    await t.flush()
+    expect(app.state.folders[1].id).toBe(first.id)
+    expect(send({op:"load"}).pins[1].key).toBe("folder:" + first.id)
+
+    send({op:"folder-color",key:"folder:" + first.id,color:"blue"})
+    send({op:"note-add",folder:first.id,body:"From Herdr",color:1})
+    app.refreshBoard(() => readBoard(tmp))
+    await t.flush()
+    const frame = t.captureCharFrame()
+    expect(frame).toContain("From Herdr")
+    expect(frame.split("\n")[8]).toStartWith(" ›▌" + first.name)
+    // Global board has no place in the order.
+    app.act("folder",0)
+    t.mockInput.pressArrow("down",{shift:true})
+    await t.flush()
+    expect(app.state.folderId).toBeNull()
+    expect(app.state.message).toBe("")
   } finally { await t.dispose() }
 }), 15000)

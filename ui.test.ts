@@ -64,7 +64,7 @@ for (const [width, height] of [...sizes, [78, 24]] as const) {
       const navigationX = lines[0].indexOf("Tab Switch pane");
       expect(navigationX).toBeGreaterThan(0);
       expect(lines[0]).not.toContain("Enter Launch");
-      expect(lines[height - 1]).toContain("F5 Refresh");
+      expect(lines[height - 1]).toContain("P Pin");
       const launchRow = lines.findIndex(line => line.includes("O Launch PowerShell"));
       expect(launchRow).toBeGreaterThan(0);
       const launchX = lines[launchRow].indexOf("O Launch PowerShell");
@@ -93,7 +93,7 @@ for (const [width, height] of [...sizes, [78, 24]] as const) {
       const frame = t.captureSpans();
       const actionRows = [
         { y: launchRow, titles: ["O Launch PowerShell", "E Edit", "R Remove"] },
-        { y: height - 1, titles: ["M Edit note", "D Delete", "F5 Refresh", "Q Quit"] },
+        { y: height - 1, titles: ["M Edit note", "D Delete", "P Pin", "Q Quit"] },
       ];
       let end = 0;
       for (const { y, titles } of actionRows) {
@@ -113,7 +113,7 @@ for (const [width, height] of [...sizes, [78, 24]] as const) {
           await t.mockMouse.click(end - 1, y);
         }
       }
-      expect(actions).toEqual(["o", "o", "e", "r", "m", "d", "f5", "q"]);
+      expect(actions).toEqual(["o", "o", "e", "r", "m", "d", "p", "q"]);
     } finally {
       await t.dispose();
     }
@@ -203,7 +203,7 @@ test.each([[60, 20, 34], [80, 24, 6]])("selection and clipping preserve paper, t
       const badge = cardWidth === 6 ? "*" : " * Selected ";
       const badgeX = boardX + Number(cardWidth > 6);
       expect(lines[5].slice(badgeX, badgeX + badge.length)).toBe(badge);
-      expect(lines[5].slice(badgeX + badge.length, right).trim()).toBe("");
+      expect(lines[5].slice(badgeX + badge.length, right).trim()).toBe(right - badgeX - badge.length > 5 ? "═══" : "");
       const frame = t.captureSpans();
       for (let x = badgeX; x < badgeX + badge.length; x++) {
         expect(cellAt(frame.lines[5], x).bg.toInts()).toEqual(RGBA.fromHex("#211d22").toInts());

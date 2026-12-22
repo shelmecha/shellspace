@@ -2,15 +2,15 @@ import { expect, test } from "bun:test"
 import {
   computePinRows,
   isFolderPinned,
-  lookKey,
-  movePin,
+  importLook,
+  noteFirstLine,
   normalizePinPath,
-  parseLook,
+  reorderNotes,
   parsePinsCache,
   pinKey,
   resolveActiveSpaceFolder,
   serializePinsCache,
-  sortPins, typedPath,
+  typedPath,
 } from "./mods/shellspace/pins.js"
 
 const pin = (
@@ -20,7 +20,7 @@ const pin = (
   exists = true,
   kind: "folder" | "file" = "file",
   noteCount = 0,
-) => ({ id, key: `${kind}:${id}`, path, name, exists, kind, noteCount })
+) => ({ id, key: `${kind}:${id}`, path, name, exists, kind, noteCount, color: null })
 
 test("uses the shortest case-insensitive parent suffix and preserves row order", () => {
   const pins = [
@@ -67,8 +67,8 @@ test("cache preserves key and noteCount, avoids folder/file id collisions, and t
   const legacyFolder = { id: 2, name: "work", path: "C:\\work", exists: true, kind: "folder" }
   const legacyFile = { id: 2, name: "todo.md", path: "C:\\work\\todo.md", exists: true }
   expect(parsePinsCache(JSON.stringify([legacyFolder, legacyFile, legacyFolder]))).toEqual([
-    { id: 2, key: "folder:2", name: "work", path: "C:\\work", exists: true, kind: "folder", noteCount: 0 },
-    { id: 2, key: "file:2", name: "todo.md", path: "C:\\work\\todo.md", exists: true, kind: "file", noteCount: 0 },
+    { id: 2, key: "folder:2", name: "work", path: "C:\\work", exists: true, kind: "folder", noteCount: 0, color: null },
+    { id: 2, key: "file:2", name: "todo.md", path: "C:\\work\\todo.md", exists: true, kind: "file", noteCount: 0, color: null },
   ])
 
   expect(parsePinsCache(JSON.stringify([
@@ -80,7 +80,7 @@ test("cache preserves key and noteCount, avoids folder/file id collisions, and t
     { ...folder, noteCount: -3 },
   ]))).toEqual([
     file,
-    { ...folder, noteCount: 0 },
+    { ...folder, noteCount: 0, color: null },
   ])
   for (const raw of [null, "", "bad json", "{}"]) expect(parsePinsCache(raw)).toEqual([])
   expect(pinKey(folder)).toBe("folder:1")
@@ -214,18 +214,35 @@ test("headless main.ts CLI and Node bridge share SQLite pins and report errors c
   }
 }, 20000)
 
-test("keeps the dragged order and colours by path, with new pins on top", () => {
-  const a = pin(1, "C:\\A", "A", true, "folder"), b = pin(2, "C:\\B", "B", true, "folder"), c = pin(3, "C:\\C", "C", true, "folder")
-  const keys = [a, b, c].map(lookKey)
-  expect(movePin(keys, keys[2], keys[0])).toEqual([keys[2], keys[0], keys[1]])
-  expect(movePin(keys, keys[0], keys[2])).toEqual([keys[1], keys[2], keys[0]])
-  expect(movePin(keys, "gone", keys[0])).toEqual(keys)
-  expect(sortPins([a, b, c], [keys[2], keys[0]])).toEqual([b, c, a])
-  expect(sortPins([a, b, c], [])).toEqual([a, b, c])
-  expect(lookKey({ ...a, id: 9, name: "Renamed", path: "c:/a/" })).toBe(keys[0])
-  expect(parseLook({ order: ["x", 1], colors: { x: "blue", y: "toString" } })).toEqual({ order: ["x"], colors: { x: "blue" } })
-  expect(parseLook("broken")).toEqual({ order: [], colors: {} })
-  expect(parseLook(null)).toEqual({ order: [], colors: {} })
+test("migrates legacy path order and folder colors to current pin keys", () => {
+  const a = pin(1, "C:\\A", "Renamed", true, "folder")
+  const b = pin(1, "C:\\A\\file.txt")
+  expect(importLook([a, b], {
+    order: ["file:c:\\a\\file.txt", "folder:c:\\a", "folder:c:\\a", "folder:c:\\gone", 1],
+    colors: { "folder:c:\\a": "blue", "folder:c:\\gone": "green", "file:c:\\a\\file.txt": "red" },
+  })).toEqual({ op: "look-import", order: ["file:1", "folder:1"], colors: { "folder:1": "blue" } })
+  expect(importLook([a, b], null)).toBeNull()
+  // An answer clears the old values, so nothing may be sent while no pin matches them.
+  expect(importLook([], { order: ["folder:c:\\a"], colors: { "folder:c:\\a": "blue" } })).toBeNull()
+  expect(parsePinsCache(serializePinsCache([{ ...a, color: "mint" }, { ...b, color: "red" }]))
+    .map(row => row.color)).toEqual([null, null])
+  expect(parsePinsCache(serializePinsCache([{ ...a, color: "green" }]))[0].color).toBe("green")
+})
+
+test("shows the first nonempty note line without formatting marks", () => {
+  expect(noteFirstLine("\r\n   \r\n  **Plan** _today_ <u>now</u> ~~then~~ <i>later</i>\r\nSecond")).toBe("Plan today now then later")
+  expect(noteFirstLine("snake_case __name **literal")).toBe("snake_case __name **literal")
+  expect(noteFirstLine("\n****\n \nActual heading")).toBe("Actual heading")
+  expect(noteFirstLine("**~~<u>_A_\nB</u>~~**")).toBe("A")
+})
+
+test("trades places only within the same pinned group", () => {
+  const notes = [{ id: 1, pinned: true }, { id: 2, pinned: true }, { id: 3, pinned: false }, { id: 4, pinned: false }]
+  expect(reorderNotes(notes, 1, 2).map(note => note.id)).toEqual([2, 1, 3, 4])
+  expect(reorderNotes(notes, 4, 3).map(note => note.id)).toEqual([1, 2, 4, 3])
+  expect(reorderNotes(notes, 1, 3)).toBe(notes)
+  expect(reorderNotes(notes, 8, 1)).toBe(notes)
+  expect(reorderNotes(notes, 1, 1)).toBe(notes)
 })
 
 test("typed paths must be full paths and may be quoted", () => {
