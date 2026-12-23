@@ -9,6 +9,7 @@
 - Favorites now follow the shared order, newest first until you move one. They were listed oldest first.
 - Add `--board` to read the whole board or make one change as JSON.
 - Make the Herdr drawer lighter and more see-through, with finer grain and no shadow. Its color follows the Herdr theme.
+- Slide the Herdr drawer out when it closes, and make its slide-in easier to see.
 
 ## [0.2.0-beta.1] - 2026-12-22
 

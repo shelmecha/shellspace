@@ -90,13 +90,31 @@ test("New space opens a blank space and closes just its own overlay", () => {
     clicks.clear()
     new Shellspace().render({ notify() {} })
     expect(calls).toEqual([])
-    clicks.get("shellspace-new-space")(null, { notify() {} })
+    clicks.get("shellspace-new-space")(null, { notify() {}, timer: { after: (_ms, run) => run() } })
     return [...calls]
   }
   expect(click({ overlay: "shellspace" })).toEqual([["close", "shellspace"], ["run", "space.new"]])
   expect(click({ overlay: "drawer-1", drawer: 320 })).toEqual([["close", "drawer-1"], ["run", "space.new"]])
   expect(click({ dockId: "dock", overlay: "panel" })).toEqual([["run", "space.new"]])
   expect(click({ bare: true, overlay: "panel" })).toEqual([["run", "space.new"]])
+})
+
+test("the drawer slides out before it closes, once", () => {
+  mounted = { overlay: "drawer-1", drawer: 336 }
+  calls.length = 0
+  const view = new Shellspace()
+  view.pane = "p1"
+  const timers = []
+  const cx = { notify() {}, timer: { after: (ms, run) => timers.push([ms, run]) } }
+  view.closeDrawer(cx, () => run("space.new"))
+  view.closeDrawer(cx, () => run("space.new"))
+  expect(view.hiding).toBeTrue()
+  const before = [["run", "pane.focus", { pane: "p1" }], ["run", "space.new"]]
+  expect(calls).toEqual(before)
+  expect(timers).toHaveLength(1)
+  expect(timers[0][0]).toBeWithin(16, 177)
+  timers[0][1]()
+  expect(calls).toEqual([...before, ["close", "drawer-1"]])
 })
 
 test("a finished save leaves a path field that was opened again alone", async () => {

@@ -61,6 +61,10 @@ function unpinMessage(row) {
   return `Unpin '${row.name}'? Its ${count} sticky ${count === 1 ? "note" : "notes"} will move to Global.`;
 }
 
+// The drawer's slide, in milliseconds.
+const slideIn = 220;
+const slideOut = 160;
+
 export default class Shellspace extends View {
   pins = [];
   notes = [];
@@ -99,6 +103,7 @@ export default class Shellspace extends View {
   wasShown = false;
   width = 300;
   drawerIn = false;
+  drawerReady = false;
   drawerFocus = null;
   openedAt = 0;
   copiedKey = null;
@@ -1156,12 +1161,19 @@ export default class Shellspace extends View {
   }
 
   closeDrawer(cx, after = () => {}) {
-    const { overlay, dockId } = props() ?? {};
-    this.finishNote(cx, () => {
+    const { overlay, dockId, drawer } = props() ?? {};
+    const started = Date.now();
+    this.finishNote(cx, (cx) => {
       this.pathInput?.blur();
       this.renameInput?.blur();
       if (dockId) run("layout.hide", { id: dockId });
-      else if (overlay) closeOverlay(overlay);
+      else if (overlay && drawer) {
+        // The drawer already slides out while a note is saved, so only wait for what is left, plus a frame.
+        this.hiding = true;
+        cx.notify();
+        cx.timer.after(Math.max(16, slideOut + 16 - (Date.now() - started)), () => closeOverlay(overlay));
+      } else if (overlay) closeOverlay(overlay);
+      // Not after the slide: that would undo a click on another pane and lose the first keys.
       if (this.pane) run("pane.focus", { pane: this.pane });
       after();
     }, { hide: Boolean(overlay) });
@@ -1518,10 +1530,17 @@ export default class Shellspace extends View {
     const radius = drawer ? herdrRadius(checking() ? null : layout(), checking() ? {} : layoutOptions()) : 0;
     const content = v_flex().id("shellspace").size_full().min_h(0).overflow_hidden().bg(drawer ? /** @type {`#${string}`} */ (t.background.slice(0, 7) + "e6") : t.background).text_color(t.foreground).text_size(13)
       .on_size_change(({ width }, cx) => {
-        if (width > 0 && (width !== this.width || (drawer && !this.drawerIn))) {
+        if (width > 0 && width !== this.width) {
           this.width = width;
-          this.drawerIn = true;
           cx.notify();
+        }
+        if (width > 0 && drawer && !this.drawerIn && !this.drawerReady) {
+          // Loading the first frame must not use up the slide, so it starts one frame later.
+          this.drawerReady = true;
+          cx.timer.after(16, (cx) => {
+            this.drawerIn = true;
+            cx.notify();
+          });
         }
       })
       .when(!bare && !drawer, (el) => el.rounded(10).border_1().border_color(t.border))
@@ -1568,7 +1587,8 @@ export default class Shellspace extends View {
             .child(this.emptyAction("shellspace-empty-pin-path", "Type a path", "square-pen", t, (_e, cx) => this.openPath(cx))))))
         .child(this.notesSection(t, drawer)));
     if (!drawer) return content.on_key_down((event, cx) => this.noteEscape(event, cx));
-    // Starts off the left edge; the first layout sets drawerIn and it slides in.
+    // Starts off the left edge and slides in after the first layout. Closing slides it back out.
+    const shown = this.drawerIn && !this.hiding;
     return div().id("shellspace-drawer").size_full().overflow_hidden()
       .track_focus(this.drawerFocus)
       .on_size_change(({ height }, cx) => {
@@ -1580,21 +1600,21 @@ export default class Shellspace extends View {
       .on_key_down((event, cx) => {
         if (!this.noteEscape(event, cx) && (event.key === "escape" || event.keystroke === "escape")) this.closeDrawer(cx);
       })
-      .when(!this.hiding, (root) => root
-        .child(div().id("shellspace-drawer-card").absolute().top(inset).bottom(inset).w(drawer - inset * 2)
-          .left(this.drawerIn ? inset : -drawer).transition("left", { duration: 180, easing: "ease-out" })
-          .on_mouse_down("left", stop)
-          .on_mouse_down_out((event, cx) => {
-            if (Date.now() - this.openedAt < 400) return;
-            if (this.editor) {
-              const { left, top, width, height } = this.noteGeometry(drawer);
-              const zoom = Number(settings()?.zoom) || 1;
-              const { x, y } = event.position;
-              if (x >= left * zoom && x < (left + width) * zoom && y >= top * zoom && y < (top + height) * zoom) return;
-            }
-            this.closeDrawer(cx);
-          })
-          .child(content))
-        .when(Boolean(this.editor), (el) => el.child(this.noteCard(t, drawer))));
+      .child(div().id("shellspace-drawer-card").absolute().top(inset).bottom(inset).w(drawer - inset * 2)
+        .left(shown ? inset : -drawer)
+        .transition("left", shown ? { duration: slideIn, easing: "ease-out" } : { duration: slideOut, easing: "ease-in" })
+        .on_mouse_down("left", stop)
+        .on_mouse_down_out((event, cx) => {
+          if (Date.now() - this.openedAt < 400) return;
+          if (this.editor) {
+            const { left, top, width, height } = this.noteGeometry(drawer);
+            const zoom = Number(settings()?.zoom) || 1;
+            const { x, y } = event.position;
+            if (x >= left * zoom && x < (left + width) * zoom && y >= top * zoom && y < (top + height) * zoom) return;
+          }
+          this.closeDrawer(cx);
+        })
+        .child(content))
+      .when(Boolean(this.editor) && !this.hiding, (el) => el.child(this.noteCard(t, drawer)));
   }
 }
