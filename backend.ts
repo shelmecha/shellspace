@@ -6,13 +6,13 @@ import {
   changed, checkBody, checkFolder, ConflictError, databasePath, listFolders, listNotes, makeStoreFolder, mutateStore, runStore,
 } from "./herdr/mods/shellspace/store.mjs"
 import type { Folder, Note, Pin } from "./herdr/mods/shellspace/store.mjs"
-import { copyTextToClipboard, openFolder, revealInExplorer } from "./windows"
+import { copyTextToClipboard, openFolder, openLink, revealInExplorer } from "./windows"
 export { browse } from "./windows"
 export { ConflictError, databasePath }
 export type { Folder, Note, Pin }
 
 type Snapshot = ReturnType<typeof runStore>
-type ExternalAction = { op: "open", path: string } | { op: "reveal-file", path: string } | { op: "copy-path", path: string }
+type ExternalAction = { op: "open-link", url: string } | { op: "open", path: string } | { op: "reveal-file", path: string } | { op: "copy-path", path: string }
 type Change =
   | { op: "folder", path: string, name?: string, prior?: Folder }
   | { op: "remove-folder", prior: Folder }
@@ -117,6 +117,10 @@ export function request(input: object, testRoot?: string): Snapshot {
   if (data.op === "open" || data.op === "reveal-file" || data.op === "copy-path") {
     const action = { open: openFolder, "reveal-file": revealInExplorer, "copy-path": copyTextToClipboard }
     action[data.op](data.path)
+    return { folders: [], notes: [], pins: [], saved: null }
+  }
+  if (data.op === "open-link") {
+    openLink(data.url)
     return { folders: [], notes: [], pins: [], saved: null }
   }
   const file = databasePath(testRoot)

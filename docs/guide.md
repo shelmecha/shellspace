@@ -18,6 +18,8 @@ Click a sticky to type in place. Click **X** to save and close the editor. Click
 
 Select text and click **B**, **I**, **U** or **S** on the sticky to apply bold, italic, underline or strikethrough. The formatting marks stay visible so the text and cursor stay aligned. The paper color applies to the whole note.
 
+A web address in a note shows as a short underlined name, such as `github · claude-code`. The note keeps the full address. Addresses that start with `https://`, `http://` or `www.` count as links. The name comes from the site and page. To choose it yourself, type `[name](address)`. **Ctrl+click** a link to open it in your default browser. A pasted address becomes short at once. While you type, it becomes short after the next space or line break. Copying a link copies its full address.
+
 Press **F6** on the board for sticky note clipboard options. **Copy on highlight** copies selected text. **Paste on right-click** inserts text at the caret or replaces selected text while editing a note. Both start off. Press **Ctrl+S** to remember your choices for this profile. If the terminal intercepts right-clicks, its own mouse behavior takes precedence.
 
 ## Controls
@@ -38,6 +40,7 @@ Press **F6** on the board for sticky note clipboard options. **Copy on highlight
 | Delete a note | D |
 | Resize a note | Drag its bottom-right corner. While editing, the size saves with the text. Otherwise, release to save. |
 | Move between form controls | Tab or Shift+Tab |
+| Open a link in a note | Ctrl+click |
 | Save or confirm, cancel | Ctrl+S, Esc |
 | Quit from the board | Q |
 
@@ -78,7 +81,7 @@ Quote paths that contain spaces. To use a separate profile, put `--data-root <di
 
 From a source checkout, `./herdr/install.ps1` wires the `+` button beside **Spaces** in Herdr Desktop to open Shellspace. Click it to open a drawer on the left. Click outside it or press Esc to close it. Choose **New space** to create a Herdr space without picking a pin. It starts in the current terminal's folder, or your home folder if no terminal is open. Use **+ Pin** to pin a folder or file, or choose **Type a path…** there to type or paste a full path. Click the **circled plus** beside a pinned folder to create a local Herdr space there. Missing folders have a disabled button. Files have no space button. Drag a row to reorder the list. Click a folder's icon to choose its color, or its name to rename it. Right-click for the other actions. The Windows app shows the same order and colors.
 
-The drawer also lists every sticky note under **Notes**, with its first line and folder. Click a row to edit the note in a card beside the drawer. Clicking away saves it and Esc discards the edit. Use **+ Note** to add one. Click the sticky-note icon to change the paper color. Pin a note to move it to the top. Drag a note to reorder it, or drop it on a folder to move it there. Drop it on **Notes** to move it to Global. Click its trash icon to delete it. The Windows app and the drawer share one board, so changes appear in both within a few seconds.
+The drawer also lists every sticky note under **Notes**, with its first line and folder. Click a row to edit the note in a card beside the drawer. Clicking away saves it and Esc discards the edit. Ctrl+click opens a link. Use **+ Note** to add one. Click the sticky-note icon to change the paper color. Pin a note to move it to the top. Drag a note to reorder it, or drop it on a folder to move it there. Drop it on **Notes** to move it to Global. Click its trash icon to delete it. The Windows app and the drawer share one board, so changes appear in both within a few seconds.
 
 From the same checkout, run `npm run build` and `npm run build:explorer` before `./explorer/install.ps1` to add the optional Windows 11 **Save to Shellspace** context menu. Right-click a file, folder or folder background. If modern registration is unavailable, the command appears under **Show more options**. Run `./explorer/uninstall.ps1` to remove the menus. Unpinning a folder also removes it from Favorites; its notes move to Global.
 

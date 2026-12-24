@@ -234,6 +234,8 @@ test("shows the first nonempty note line without formatting marks", () => {
   expect(noteFirstLine("snake_case __name **literal")).toBe("snake_case __name **literal")
   expect(noteFirstLine("\n****\n \nActual heading")).toBe("Actual heading")
   expect(noteFirstLine("**~~<u>_A_\nB</u>~~**")).toBe("A")
+  expect(noteFirstLine("**Read** https://github.com/anthropics/claude-code and [the_guide_](www.b.com/x)\nB"))
+    .toBe("Read github · claude-code and the_guide_")
 })
 
 test("trades places only within the same pinned group", () => {

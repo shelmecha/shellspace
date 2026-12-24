@@ -3,6 +3,7 @@ import { board, verticalTarget, type BoardState, type InlineNote } from "./board
 import { form, toggleBullet, type FormData } from "./forms"
 import { paper } from "./paper"
 import { formatNote } from "./formatting"
+import { noteCaret, noteText } from "./note-links"
 import { request, browse, ConflictError, readBoard } from "./backend"
 import { boardAction, boardPayload, failure } from "./herdr/mods/shellspace/store.mjs"
 import { copyBoard } from "./recovery"
@@ -42,7 +43,7 @@ export function mount(renderer: CliRenderer, send: (action: object) => Snapshot 
     const editor = draft?.editor
     if (editor && !editor.isDestroyed) editor.parent?.remove(editor)
     view?.destroyRecursively()
-    view = board(renderer, state, act, draft, clipboard)
+    view = board(renderer, state, act, draft, clipboard, openLink)
     renderer.root.add(view)
   }
 
@@ -57,8 +58,8 @@ export function mount(renderer: CliRenderer, send: (action: object) => Snapshot 
   function captureDraft() {
     const editor = draft?.editor
     if (!draft || !editor || editor.isDestroyed) return
-    draft.body = editor.plainText
-    draft.cursor = editor.cursorOffset
+    draft.body = noteText(editor)
+    draft.cursor = noteCaret(editor)
   }
 
   function beginNote(prior?: Note, x?: number, y?: number, anchor = state.noteId, dragStart?: InlineNote["dragStart"]) {
@@ -149,8 +150,18 @@ export function mount(renderer: CliRenderer, send: (action: object) => Snapshot 
       draft.conflict = result.conflict
       draft.error = result.conflict
       draw()
-    } : undefined, data.kind === "note" ? draft?.editor : undefined, clipboard)
+    } : undefined, data.kind === "note" ? draft?.editor : undefined, clipboard, openLink)
     renderer.root.add(modal)
+  }
+
+  // Opening a link leaves the note, its draft and the caret as they are.
+  function openLink(url: string, report = (message: string) => {
+    if (draft) return draft.setError?.(message)
+    state.message = message
+    draw()
+  }) {
+    try { send({op:"open-link", url}) }
+    catch (e) { report((e as Error).message) }
   }
 
   function move(key: string) {
@@ -485,6 +496,7 @@ async function run(args: string[]) {
       "F favorite   N note   P pin note   Tab switch   Enter open/edit   F5 refresh   Q quit",
       "Shift+arrows reorder. Drag a note by its top row to move it or drop it on a folder.",
       "Click a note to type. Ctrl+E expands it. Ctrl+S saves. Esc cancels.",
+      "Links in notes show by name. Ctrl+click opens one in your browser.",
       "F6 Clipboard: configure copy on highlight or paste on right-click.",
       "Shellspace --backup FILE     Save a snapshot to a new file.",
       "Shellspace --restore FILE    Restore into an empty profile. Close Shellspace first.",

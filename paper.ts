@@ -1,6 +1,8 @@
 import { RGBA } from "@opentui/core";
 
 export const paperInk = "#211d22";
+// Readable on every paper color below.
+export const linkInk = "#1d4f9e";
 
 // Indices are the color IDs stored in SQLite.
 export const paper = [

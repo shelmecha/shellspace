@@ -9,6 +9,8 @@ import {
 } from "@opentui/core";
 import { paper, paperInk, paperShade } from "./paper";
 import { bindNoteFormatting, styledNote } from "./formatting";
+import { shortNote } from "./herdr/mods/shellspace/links.js";
+import { editorLinks, followLinks, setNoteCaret } from "./note-links";
 import { bindClipboardFeedback, copyHighlight, copyKeyboardHighlight, rightClickPaste, type NoteClipboard } from "./note-clipboard";
 
 export type BoardState = {
@@ -178,6 +180,7 @@ export function board(
   act: (action: string, id?: number, width?: number, height?: number, dragStart?: InlineNote["dragStart"]) => void,
   inline?: InlineNote,
   clipboard?: NoteClipboard,
+  openLink?: (url: string) => void,
 ): BoxRenderable {
   const { width, height } = ctx;
   state.busy = false;
@@ -633,6 +636,7 @@ export function board(
         };
         editor.onMouseUp = event => event.stopPropagation();
         editor.onMouseScroll = event => event.stopPropagation();
+        followLinks(editor, () => editorLinks(editor), url => openLink?.(url));
         body = draft.editor = editor;
         draft.setTint = index => {
           color = paper[index].color;
@@ -657,17 +661,22 @@ export function board(
             const ax = Math.max(0, Math.min(editor.width, start?.x ?? x));
             const ay = Math.max(0, Math.min(editor.height - 1, start?.y ?? y));
             editor.editorView.setLocalSelection(ax, ay, x, y, editor.selectionBg, editor.selectionFg, true);
-            if (ax === x && ay === y) editor.editorView.resetLocalSelection();
-            else copyHighlight(clipboard, editor);
+            if (ax === x && ay === y) {
+              editor.editorView.resetLocalSelection();
+              // Setting the caret moves it out of a short link.
+              editor.cursorOffset = editor.cursorOffset;
+            } else copyHighlight(clipboard, editor);
             draft.dragStart = undefined;
             draft.point = undefined;
           } else if (!retained && draft.cursor !== undefined) {
-            editor.cursorOffset = draft.cursor;
+            setNoteCaret(editor, draft.cursor);
           }
         };
       } else {
         body = label(card, "", 2, 1, 1, paperInk, { wrap: true })!;
         body.content = styledNote(note.body);
+        followLinks(body, () => shortNote(note.body).links.map(({ start, end, link }) => ({ start, end, url: link.url })),
+          url => openLink?.(url));
       }
       const continuation = label(card, "", 2, 0, 1, "#5c5045")!;
       if (body instanceof TextRenderable) {

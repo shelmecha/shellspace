@@ -47,6 +47,8 @@ The **Global board** is your starting point. Use it for reminders that belong ev
 
 Click a sticky and type right where you clicked. Format text on the bottom row or pick a paper color from **…**. Click **X** to save and close the editor. Clicking away or choosing **✓** also saves. **Esc** discards the draft. **Ctrl+E** toggles between the sticky and a larger editor. You can also click **Expand** or **Shrink**.
 
+A web address in a note shows as a short underlined name, such as `github · claude-code`. The note keeps the full address. Hold <kbd>Ctrl</kbd> and click a link to open it in your browser. To choose the name yourself, type `[name](address)`. This works the same in the Herdr drawer.
+
 Press **F6** on the board to configure **Copy on highlight** and **Paste on right-click**. Turn on either or both and press **Ctrl+S**. Both start off. While editing a note, right-click to insert clipboard text at the caret or replace selected text. Your terminal must pass mouse clicks to Shellspace.
 
 ## Keyboard and mouse
@@ -62,6 +64,7 @@ Press **F6** on the board to configure **Copy on highlight** and **Paste on righ
 | Move a note | Drag its top row beside another note or onto a favorite |
 | Enlarge a note while editing | Click Expand or press <kbd>Ctrl</kbd> + <kbd>E</kbd> |
 | Sticky note clipboard options | <kbd>F6</kbd> on the board |
+| Open a link in a note | <kbd>Ctrl</kbd> + click |
 | Save or confirm · cancel | <kbd>Ctrl</kbd> + <kbd>S</kbd> · <kbd>Esc</kbd> |
 | Refresh · quit the board | <kbd>F5</kbd> · <kbd>Q</kbd> |
 
@@ -78,6 +81,7 @@ The installer uses `dist/Shellspace.exe` when built. Otherwise the window uses N
 The drawer lists every sticky note under **Notes**, below the pins. Each row shows a sticky-note icon in the paper color, the note's first line and its folder. Both versions use the same board, so a change in one appears in the other within a few seconds.
 
 - **Open a note:** click its row. It opens as a card to the right of the drawer, ready to type. Clicking away or opening another note saves it. <kbd>Esc</kbd> discards the edit.
+- **Open a link in a note:** hold <kbd>Ctrl</kbd> and click its underlined name.
 - **Add a note:** choose **+ Note**, or right-click a folder and choose **New note here**.
 - **Change the paper color:** click the sticky-note icon.
 - **Pin a note:** use the pin on its row. Pinned notes stay at the top, newest pin first.

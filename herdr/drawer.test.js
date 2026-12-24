@@ -32,10 +32,21 @@ function element() {
 }
 function textState({ value = "" } = {}) {
   const on = {}
+  let tokens = []
+  let selected = { start: 0, end: 0 }
   return {
-    value: () => value, set_value: (next) => { value = next }, on: (name, run) => { on[name] = run },
-    type(next, cx) { value = next; on.change?.({}, cx) },
-    set_selected_range() {}, focus() {}, blur() {}, release() {},
+    value: () => value, on: (name, run) => { on[name] = run },
+    set_value(next) { value = next.text ?? next; tokens = next.tokens ?? [] },
+    content: () => ({ text: value, tokens }),
+    replace_range_with_token(range, token) { tokens = [...tokens, { range, token }] },
+    // Keeps the tokens in front of the change, which is all these tests need.
+    type(next, cx) {
+      tokens = tokens.filter(({ range, token }) => next.slice(range.start, range.end) === token.text)
+      value = next
+      selected = { start: next.length, end: next.length }
+      on.change?.({}, cx)
+    },
+    selected_range: () => selected, set_selected_range(range) { selected = range }, focus() {}, blur() {}, release() {},
   }
 }
 mock.module("gpui-kit", () => ({ View: class {}, div: element, image: element, svg: element }))
@@ -68,7 +79,7 @@ test("only available folder pins open a local space using the exact path, even w
 
 test("the card gets narrower before it covers the drawer, and always stays on the screen", () => {
   const view = new Shellspace()
-  view.editor = { top: 300, state: { value: () => "word ".repeat(40) } }
+  view.editor = { top: 300, state: textState({ value: "word ".repeat(40) }) }
   const at = (width, drawer = 336) => {
     view.viewWidth = width
     return view.noteGeometry(drawer)
@@ -81,6 +92,61 @@ test("the card gets narrower before it covers the drawer, and always stays on th
   expect(at(0)).toMatchObject({ left: 336, width: 300 })
   view.viewWidth = 620
   expect(view.noteGeometry()).toMatchObject({ width: 300, height: at(1280).height })
+})
+
+test("a note shows its links by name, keeps the full text and opens a link only on Ctrl+click", () => {
+  const page = "https://github.com/anthropics/claude-code"
+  const view = new Shellspace()
+  const opened = []
+  const cx = { notify() {}, timer: { after() {} }, open_url: (url) => { opened.push(url) } }
+  view.notes = [{ id: 1, body: `See ${page} now`, color: 0, pinned: false, folder: null }]
+  view.openNote(view.notes[0], null, cx)
+  const edit = view.editor
+  const names = () => edit.state.content().tokens.map(({ token }) => token.label)
+  expect(edit.state.value()).toBe(edit.was)
+  expect(names()).toEqual(["github · claude-code"])
+
+  const typed = `${edit.was} www.b.com `
+  for (let end = edit.was.length + 1; end < typed.length; end++) edit.state.type(typed.slice(0, end), cx)
+  expect(names()).toHaveLength(1)
+  edit.state.type(typed, cx)
+  expect(names()).toEqual(["github · claude-code", "b.com"])
+  expect(edit.state.value()).toBe(typed)
+  expect(edit.state.selected_range()).toEqual({ start: typed.length, end: typed.length })
+
+  const [first, second] = edit.state.content().tokens
+  view.clickLink(edit, { ...first, modifiers: { control: false } }, cx)
+  expect(opened).toEqual([])
+  expect(edit.state.selected_range()).toEqual({ start: first.range.end, end: first.range.end })
+  view.clickLink(edit, { ...first, modifiers: { control: true } }, cx)
+  view.clickLink(edit, { ...second, modifiers: { control: true } }, cx)
+  expect(opened).toEqual([page, "https://www.b.com"])
+  view.clickLink(edit, { ...first, modifiers: { control: true } }, { ...cx, open_url() { throw new Error("no browser") } })
+  expect(edit.error).toBe("Could not open the link.")
+
+  // Undo opens the last link again. A link that replaces a longer one is short too.
+  edit.state.set_value({ text: typed, tokens: [first] })
+  edit.state.type(typed, cx)
+  expect(names()).toEqual(["github · claude-code"])
+  // Redo comes back to the open link, then shortens it itself.
+  edit.state.type(edit.was, cx)
+  edit.state.type(typed, cx)
+  expect(names()).toEqual(["github · claude-code"])
+  edit.state.type("See https://github.com/anthropics now", cx)
+  expect(names()).toEqual(["github · anthropics"])
+})
+
+test("a note card is as tall as its short text, not its hidden addresses", () => {
+  const view = new Shellspace()
+  const cx = { notify() {}, timer: { after() {} } }
+  const height = (body) => {
+    view.editor = null
+    view.notes = [{ id: 1, body, color: 0, pinned: false, folder: null }]
+    view.openNote(view.notes[0], null, cx)
+    return view.noteGeometry(336).height
+  }
+  const lines = (line) => Array(8).fill(line).join("\n")
+  expect(height(lines(`[a.com](https://a.com/${"long-".repeat(40)})`))).toBe(height(lines("a.com")))
 })
 
 test("New space opens a blank space and closes just its own overlay", () => {

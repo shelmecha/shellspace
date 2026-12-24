@@ -1,5 +1,8 @@
-import { StyledText, SyntaxStyle, TextAttributes, type RenderContext, type TextareaRenderable } from "@opentui/core";
+import { RGBA, StyledText, SyntaxStyle, TextAttributes, type RenderContext, type TextareaRenderable } from "@opentui/core";
 import type { StyleDefinitionInput } from "@opentui/core";
+import { noteLinks, shortNote } from "./herdr/mods/shellspace/links.js";
+import { bindNoteLinks, editorLinks, noteCaret, noteRange, noteText, setNote } from "./note-links";
+import { linkInk } from "./paper";
 
 const formats = {
   bold: { open: "**", close: "**", attribute: TextAttributes.BOLD },
@@ -15,6 +18,14 @@ type Mark = Range & { outerStart: number; outerEnd: number };
 const italicTag = { ...formats.italic, open: "<i>", close: "</i>" };
 const wordCharacter = /[\p{L}\p{M}\p{N}\p{Pc}]/u;
 const punctuation = /[\p{P}\p{S}]/u;
+const linkColor = RGBA.fromHex(linkInk);
+
+/** The text with each link as one plain word, so its characters are never format marks. */
+function withoutLinks(body: string, links: Range[]): string {
+  let text = "";
+  for (const { start, end } of links) text += body.slice(text.length, start) + "x".repeat(end - start);
+  return text + body.slice(text.length);
+}
 
 function underscoreMarks(body: string): Mark[] {
   const result: Mark[] = [];
@@ -76,14 +87,12 @@ function wordAt(body: string, position: number): Range {
 export function formatNote(editor: TextareaRenderable, command: string, selection = editor.getSelection()): void {
   if (!Object.hasOwn(formats, command)) return;
   const format = formats[command as keyof typeof formats];
-  const body = editor.plainText;
-  const buffer = editor.editBuffer;
-  const caret = buffer.cellOffsetToStringIndex(editor.cursorOffset);
+  const body = noteText(editor);
+  const plain = withoutLinks(body, noteLinks(body));
+  const caret = noteCaret(editor);
   const selected = selection && selection.start !== selection.end;
-  const range = selection && selected
-    ? { start: buffer.cellOffsetToStringIndex(selection.start), end: buffer.cellOffsetToStringIndex(selection.end) }
-    : wordAt(body, caret);
-  const spans = marks(body, format);
+  const range = selection && selected ? noteRange(editor, selection) : wordAt(plain, caret);
+  const spans = marks(plain, format);
   const existing = spans.find(mark =>
     (mark.start <= range.start && range.end <= mark.end)
       || (range.start === mark.outerStart && range.end === mark.outerEnd)
@@ -94,42 +103,49 @@ export function formatNote(editor: TextareaRenderable, command: string, selectio
     : [];
   const startIndex = existing?.outerStart ?? Math.min(range.start, touched[0]?.outerStart ?? range.start);
   const endIndex = existing?.outerEnd ?? touched.reduce((end, mark) => Math.max(end, mark.outerEnd), range.end);
-  let text = existing ? body.slice(existing.start, existing.end) : body.slice(startIndex, endIndex);
   const delimitersToRemove = touched.flatMap(mark => [
     { start: mark.outerStart, end: mark.start }, { start: mark.end, end: mark.outerEnd },
   ]).sort((a, b) => b.start - a.start);
-  for (const mark of delimitersToRemove) {
-    text = text.slice(0, mark.start - startIndex) + text.slice(mark.end - startIndex);
-  }
-  const before = body.slice(0, startIndex);
-  const after = body.slice(endIndex);
+  const inner = (source: string) => {
+    if (existing) return source.slice(existing.start, existing.end);
+    let text = source.slice(startIndex, endIndex);
+    for (const mark of delimitersToRemove) {
+      text = text.slice(0, mark.start - startIndex) + text.slice(mark.end - startIndex);
+    }
+    return text;
+  };
+  const text = inner(body);
   let delimiters: { open: string; close: string } = format;
-  if (!existing && format === formats.italic && !underscoreMarks(before + "_" + text + "_" + after)
-    .some(mark => mark.outerStart === startIndex && mark.outerEnd === startIndex + text.length + 2)) {
-    delimiters = italicTag;
+  if (!existing && format === formats.italic) {
+    const italic = (source: string) => source.slice(0, startIndex) + "_" + inner(source) + "_" + source.slice(endIndex);
+    const urls = (source: string) => noteLinks(source).map(link => link.url).join("\n");
+    // "_" can also be the last character of an address.
+    if (urls(italic(body)) !== urls(body) || !underscoreMarks(italic(plain)).some(mark =>
+      mark.outerStart === startIndex && mark.outerEnd === startIndex + text.length + 2)) delimiters = italicTag;
   }
   const replacement = existing ? text : delimiters.open + text + delimiters.close;
-  editor.clearSelection();
-  // Replacing the selection via insertText records a deletion and insertion separately.
-  editor.replaceText(before + replacement + after);
-
   const offset = existing
     ? Math.max(0, Math.min(caret - existing.start, text.length))
     : Math.max(0, Math.min(caret - range.start, text.length));
   const innerStart = startIndex + (existing ? 0 : delimiters.open.length);
-  if (selected) {
-    editor.setSelection(buffer.stringIndexToCellOffset(innerStart), buffer.stringIndexToCellOffset(innerStart + text.length));
-  } else {
-    editor.cursorOffset = buffer.stringIndexToCellOffset(innerStart + offset);
-  }
+  setNote(editor, body.slice(0, startIndex) + replacement + body.slice(endIndex),
+    selected ? { start: innerStart, end: innerStart + text.length } : innerStart + offset);
   editor.focus();
 }
 
-function runs(body: string) {
+// Not an OpenTUI attribute: it marks a link inside this file only.
+const linkFlag = 1 << 30;
+
+function runs(body: string, links: Range[]) {
   const events = new Map<number, number>();
+  for (const { start, end } of links) {
+    events.set(start, (events.get(start) ?? 0) ^ linkFlag);
+    events.set(end, (events.get(end) ?? 0) ^ linkFlag);
+  }
+  const plain = withoutLinks(body, links);
   for (const format of Object.values(formats)) {
     const ranges: Range[] = [];
-    for (const { start, end } of marks(body, format)) {
+    for (const { start, end } of marks(plain, format)) {
       if (start === end) continue;
       const previous = ranges.at(-1);
       if (previous && start <= previous.end) previous.end = Math.max(end, previous.end);
@@ -140,21 +156,27 @@ function runs(body: string) {
       events.set(end, (events.get(end) ?? 0) ^ format.attribute);
     }
   }
-  const result: (Range & { attributes: number })[] = [];
+  const result: (Range & { attributes: number; link: boolean })[] = [];
   let previous = 0;
-  let attributes = 0;
+  let flags = 0;
+  const add = (end: number) => {
+    const link = Boolean(flags & linkFlag);
+    const attributes = link ? flags & ~linkFlag | TextAttributes.UNDERLINE : flags;
+    if (end > previous) result.push({ start: previous, end, attributes, link });
+    previous = end;
+  };
   for (const [index, change] of [...events].sort(([a], [b]) => a - b)) {
-    if (index > previous) result.push({ start: previous, end: index, attributes });
-    attributes ^= change;
-    previous = index;
+    add(index);
+    flags ^= change;
   }
-  if (body.length > previous) result.push({ start: previous, end: body.length, attributes });
+  add(body.length);
   return result;
 }
 
 export function styledNote(body: string): StyledText {
-  return new StyledText(runs(body).map(({ start, end, attributes }) => ({
-    __isChunk: true, text: body.slice(start, end), attributes,
+  const { text, links } = shortNote(body);
+  return new StyledText(runs(text, links).map(({ start, end, attributes, link }) => ({
+    __isChunk: true, text: text.slice(start, end), attributes, ...(link && { fg: linkColor }),
   })));
 }
 
@@ -163,24 +185,24 @@ export function bindNoteFormatting(ctx: RenderContext, editor: TextareaRenderabl
     { name: "z", ctrl: true, action: "undo" },
     { name: "y", ctrl: true, action: "redo" },
   ];
+  const foldLinks = bindNoteLinks(editor);
   let style: SyntaxStyle | undefined;
   const oldChange = editor.onContentChange;
   const refresh = () => {
-    if (editor.isDestroyed) return;
-    const body = editor.plainText;
     const buffer = editor.editBuffer;
-    const styledRuns = runs(body).filter(({ attributes }) => attributes !== 0);
+    const styledRuns = runs(editor.plainText, editorLinks(editor)).filter(({ attributes }) => attributes !== 0);
     if (!styledRuns.length && !style) return;
     if (!style) editor.syntaxStyle = style = SyntaxStyle.create(ctx.nativeScene);
     editor.clearAllHighlights();
-    for (const { start, end, attributes } of styledRuns) {
+    for (const { start, end, attributes, link } of styledRuns) {
       const flags: StyleDefinitionInput = {
         bold: Boolean(attributes & TextAttributes.BOLD),
         italic: Boolean(attributes & TextAttributes.ITALIC),
         underline: Boolean(attributes & TextAttributes.UNDERLINE),
         strikethrough: Boolean(attributes & TextAttributes.STRIKETHROUGH),
+        ...(link && { fg: linkColor }),
       };
-      const name = String(attributes);
+      const name = attributes + (link ? " link" : "");
       const styleId = style.getStyleId(name) ?? style.registerStyle(name, flags);
       const from = buffer.offsetToPosition(buffer.stringIndexToCellOffset(start));
       const to = buffer.offsetToPosition(buffer.stringIndexToCellOffset(end));
@@ -194,6 +216,8 @@ export function bindNoteFormatting(ctx: RenderContext, editor: TextareaRenderabl
   };
   editor.onContentChange = event => {
     oldChange?.(event);
+    if (editor.isDestroyed) return;
+    foldLinks();
     refresh();
   };
   editor.once("destroyed", () => style?.destroy());

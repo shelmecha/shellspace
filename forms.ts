@@ -14,6 +14,7 @@ import {
 } from "@opentui/core";
 import { paper, paperInk, paperShade } from "./paper";
 import { bindNoteFormatting } from "./formatting";
+import { editorLinks, followLinks, noteCaret, noteText, setNoteCaret } from "./note-links";
 import { bindClipboardFeedback, copyKeyboardHighlight, rightClickPaste, type ClipboardOptions, type NoteClipboard } from "./note-clipboard";
 
 export type FormData = {
@@ -42,7 +43,8 @@ export function toggleBullet(ctx: RenderContext, editor: TextareaRenderable) {
   const marker = "• ";
   const { row, col } = editor.logicalCursor;
   const markWidth = editor.editBuffer.measureText(marker);
-  const hasMarker = editor.getTextRangeByCoords(row, 0, row, markWidth) === marker;
+  // The full text, because the name of a link can start with the same characters.
+  const hasMarker = noteText(editor).split("\n")[row].startsWith(marker);
   // A toolbar action changes the line prefix without replacing selected text.
   ctx.clearSelection();
   editor.clearSelection();
@@ -72,6 +74,7 @@ export function form(
   shrink?: (draft: FormData) => void,
   retained?: TextareaRenderable,
   clipboard?: NoteClipboard,
+  openLink?: (url: string, report: (message: string) => void) => void,
 ): BoxRenderable {
   const isNote = data.kind === "note";
   let color = paper[data.color ?? 0] ? (data.color ?? 0) : 0;
@@ -114,7 +117,7 @@ export function form(
 
   function readDraft() {
     if (!editor) return { ...data };
-    return { ...data, body: editor.plainText, color, cursor: editor.cursorOffset, conflict };
+    return { ...data, body: noteText(editor), color, cursor: noteCaret(editor), conflict };
   }
 
   function submit(saveCopy = false) {
@@ -344,6 +347,8 @@ export function form(
       if (event.button === 0) noteEditor.focus();
       rightClickPaste(clipboard, event, noteEditor);
     };
+    followLinks(noteEditor, () => editorLinks(noteEditor),
+      url => openLink?.(url, message => { feedback.content = message; }));
     slot.add(noteEditor);
     controls.push(noteEditor);
     panel.add(feedback);
@@ -395,7 +400,7 @@ export function form(
     previousFocus = ctx.currentFocusedRenderable;
     if (!retained) ctx.clearSelection();
     controls[0].focus();
-    if (!retained && editor && data.cursor !== undefined) editor.cursorOffset = data.cursor;
+    if (!retained && editor && data.cursor !== undefined) setNoteCaret(editor, data.cursor);
   }
   // The caller attaches the overlay. The size hook also covers deferred mounting.
   overlay.onSizeChange = () => queueMicrotask(focusFirst);

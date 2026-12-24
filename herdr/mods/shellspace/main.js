@@ -5,6 +5,7 @@ import {
   pickFiles, pickFolder, props, run, setShared, settings, shared, spaces, theme, watchFolder, window, writeTextFile,
 } from "herdr";
 import { herdrRadius } from "./corners.js";
+import { linksToFold, noteLinks, shortNote } from "./links.js";
 import {
   computePinRows, importLook, isFolderPinned, noteFirstLine, parsePinsCache, pinColors, pinKey,
   reorderNotes, resolveActiveSpaceFolder, serializePinsCache, tradeRows, typedPath,
@@ -17,6 +18,7 @@ const cacheKey = "shellspace.pins.v1";
 const lookStoreKey = "shellspace.look";
 const icon = (name) => svg("mods/shellspace/" + name + ".svg");
 const ink = "#211d22";
+const linkInk = "#1d4f9e";
 const papers = /** @type {const} */ ([["Butter", "#eedb9b"], ["Mint", "#bce4ce"], ["Pink", "#f1becd"], ["Lilac", "#d9c7f2"]]);
 const paperEdges = /** @type {const} */ (["#9d8341", "#59836b", "#a15c72", "#8067a8"]);
 const stop = (_e, cx) => cx.stop_propagation();
@@ -27,6 +29,37 @@ const actionFlags = {
   rename: "--pins-rename",
   reveal: "--reveal",
 };
+
+// Inline tokens draw a link as its name; the note text keeps the full address.
+let linkCount = 0;
+const linkToken = (body, { start, end, label }) => ({ id: "link-" + ++linkCount, text: body.slice(start, end), label });
+
+function noteContent(body) {
+  return { text: body, tokens: noteLinks(body).map((link) => (
+    { range: { start: link.start, end: link.end }, token: linkToken(body, link) })) };
+}
+
+function foldLinks(edit) {
+  const { text, tokens } = edit.state.content();
+  const { text: before, tokens: was } = edit.last;
+  edit.last = { text, tokens };
+  // Undo opens a short link again without a change in the text. Redo comes back to that text,
+  // and shortening it there would end the redo history.
+  if (text === before) {
+    if (tokens.length < was.length) edit.opened.add(text);
+    return;
+  }
+  if (edit.opened.has(text)) return;
+  const fresh = linksToFold(before, text, tokens.map(({ range }) => range), was.map(({ range }) => range));
+  if (!fresh.length) return;
+  const caret = edit.state.selected_range();
+  for (const link of fresh) {
+    edit.state.replace_range_with_token({ start: link.start, end: link.end }, linkToken(text, link));
+  }
+  edit.state.set_selected_range(caret);
+  edit.last = edit.state.content();
+  edit.opened.clear();
+}
 
 function findNode(node, id) {
   if (node?.id === id) return node;
@@ -1004,7 +1037,8 @@ export default class Shellspace extends View {
     if (!live) this.releaseNote(true);
     else if (live.body !== edit.was) {
       edit.was = live.body;
-      edit.state.set_value(live.body);
+      edit.last = noteContent(live.body);
+      edit.state.set_value(edit.last);
       edit.state.set_selected_range({ start: live.body.length, end: live.body.length });
     }
   }
@@ -1032,12 +1066,14 @@ export default class Shellspace extends View {
       if (same) return;
       const live = note.id === null ? note : this.notes.find(item => item.id === note.id);
       if (!live) return;
-      const state = TextareaState.new({ value: live.body, placeholder: "Write a note…", rows: 6 });
+      const state = TextareaState.new({ placeholder: "Write a note…", rows: 6 });
       const y = event?.bounds?.y ?? event?.position?.y ?? 100;
       const zoom = Number(settings()?.zoom) || 1;
-      const edit = this.editor = { note: live, was: live.body, state, top: y / zoom, entering: true, conflict: false, error: "" };
+      const edit = this.editor = { note: live, was: live.body, last: noteContent(live.body), opened: new Set(), state, top: y / zoom, entering: true, conflict: false, error: "" };
+      state.set_value(edit.last);
       state.on("change", (_event, cx) => {
         edit.error = "";
+        foldLinks(edit);
         cx.notify();
       });
       state.set_selected_range({ start: live.body.length, end: live.body.length });
@@ -1049,6 +1085,18 @@ export default class Shellspace extends View {
         cx.notify();
       });
     });
+  }
+
+  clickLink(edit, { token, range, modifiers }, cx) {
+    // Herdr selects a clicked token, so the next key would replace the link.
+    edit.state.set_selected_range({ start: range.end, end: range.end });
+    if (!modifiers.control) return;
+    try {
+      cx.open_url(noteLinks(token.text)[0].url);
+    } catch {
+      edit.error = "Could not open the link.";
+      cx.notify();
+    }
   }
 
   // A second try can come after a first one that did save the note. `after` and the text of the first try find that note.
@@ -1423,7 +1471,8 @@ export default class Shellspace extends View {
 
   noteGeometry(drawer = 0) {
     const edit = this.editor;
-    const body = edit.state.value();
+    const { text, tokens } = edit.state.content();
+    const body = shortNote(text, tokens.map(({ range, token }) => ({ ...range, label: token.label, url: "" }))).text;
     // In a narrow window the card first gets narrower, then overlaps the drawer, but never leaves the screen.
     const room = drawer && this.viewWidth ? this.viewWidth - inset : Infinity;
     const width = Math.max(240, Math.min(300, room - drawer));
@@ -1462,7 +1511,10 @@ export default class Shellspace extends View {
         .child(action("Close note", "close", (_e, cx) => this.finishNote(cx))))
       .child(v_flex().flex_1().min_h(0).w_full().px(6)
         .child(Textarea.new(edit.state).flex_1().min_h(0).w_full().bg(color).border_color(color)
-          .text_color(ink).text_size(13).accessibility_label("Note text")))
+          .text_color(ink).text_size(13).accessibility_label("Note text")
+          .token(({ token, selected, available_width }) => div().max_w(available_width).truncate()
+            .underline().text_color(linkInk).when(selected, (el) => el.bg(t.selection)).child(token.label))
+          .on_token_click((event, cx) => this.clickLink(edit, event, cx))))
       .when(Boolean(edit.conflict || edit.error), (el) => el.child(v_flex().px(6).pb(4).gap(6).flex_none().text_size(11.5)
         .child(edit.error || (edit.deleted ? "This note was deleted in the other Shellspace."
           : "This note changed in the other Shellspace."))

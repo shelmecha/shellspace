@@ -20,21 +20,26 @@ export function isDirectory(path: string): boolean {
   return pathStat(path)?.isDirectory() === true
 }
 
-function shellOpenFolder(path: string): bigint {
+function shellOpen(target: string): bigint {
   const shell = dlopen("shell32.dll", {
     ShellExecuteW: { args: ["ptr", "ptr", "ptr", "ptr", "ptr", "i32"], returns: "i64" },
   })
   try {
     const verb = wide("open")
-    const folder = wide(path)
-    return shell.symbols.ShellExecuteW(null, ptr(verb), ptr(folder), null, null, 1)
+    const file = wide(target)
+    return shell.symbols.ShellExecuteW(null, ptr(verb), ptr(file), null, null, 1)
   } finally { shell.close() }
+}
+
+/** Opens a web address in the default browser. Windows would run anything else, so only web addresses pass. */
+export function openLink(url: string, open: (url: string) => number | bigint = shellOpen): void {
+  if (!/^https?:\/\/[^\s"<>\0]+$/i.test(url) || open(url) <= 32) throw new Error("Could not open the link.")
 }
 
 export function revealInExplorer(
   path: string,
   selectItems?: (pidl: NonNullable<ReturnType<typeof ptr>> | bigint) => number,
-  openDirectory: (path: string) => number | bigint = shellOpenFolder,
+  openDirectory: (path: string) => number | bigint = shellOpen,
 ): void {
   const stat = pathStat(path)
   if (stat?.isDirectory()) {

@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Show web addresses in sticky notes as short underlined names, in the Windows app and the Herdr drawer. Ctrl+click opens a link in the browser. Type `[name](address)` to choose the name. The note keeps the full address.
 - Edit sticky notes in the Herdr drawer. **Notes** lists each note's first line and folder below the pins. Click one to edit it in a card beside the drawer. Add, recolor, pin, drag and delete notes there too.
 - Share one board between Herdr and the Windows app: notes, pins, order and folder colors. Changes in one appear in the other by themselves.
 - Pin a note with **P** in the Windows app. Reorder notes and favorites with Shift+arrow keys, or drag a note by its top row. Drop it on a favorite to move it there.

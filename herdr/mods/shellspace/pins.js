@@ -1,3 +1,5 @@
+import { shortNote } from "./links.js";
+
 function pin(value) {
   if (!value || !Number.isSafeInteger(value.id) || value.id < 1 ||
       typeof value.name !== "string" || !value.name || typeof value.path !== "string" ||
@@ -158,7 +160,7 @@ export function importLook(pins, value) {
 }
 
 export function noteFirstLine(body) {
-  const plain = body
+  const plain = shortNote(body).text
     .replace(/\*\*([\s\S]*?)\*\*/g, "$1")
     .replace(/~~([\s\S]*?)~~/g, "$1")
     .replace(/<u>([\s\S]*?)<\/u>/g, "$1")

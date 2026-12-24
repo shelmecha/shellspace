@@ -2,6 +2,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { stripAnsiSequences, type KeyEvent, type MouseEvent, type TextareaRenderable } from "@opentui/core";
 import { databasePath } from "./backend";
+import { noteRange, noteText, selectedNote, setNote } from "./note-links";
 import { copyTextToClipboard, readTextFromClipboard } from "./windows";
 
 export type ClipboardOptions = { copy: boolean; paste: boolean };
@@ -41,7 +42,7 @@ export function copyHighlight(
   clipboard: NoteClipboard | undefined, editor: TextareaRenderable,
 ) {
   if (!clipboard?.options.copy) return;
-  const selected = editor.getSelectedText();
+  const selected = selectedNote(editor);
   if (!selected) return;
   try { clipboard.write(selected); messages.get(editor)?.(""); }
   catch { messages.get(editor)?.("Clipboard unavailable. Try selecting again."); }
@@ -87,15 +88,11 @@ export function rightClickPaste(
     if (!normalized) return messages.get(editor)?.("Clipboard has no text.");
     const range = editor.getSelection();
     if (range && range.start !== range.end) {
-      const buffer = editor.editBuffer;
-      const start = buffer.cellOffsetToStringIndex(range.start);
-      const end = buffer.cellOffsetToStringIndex(range.end);
-      const body = editor.plainText;
-      editor.clearSelection();
+      const { start, end } = noteRange(editor, range);
+      const body = noteText(editor);
       // The editor records delete and insert separately. A text replacement
       // lets one Undo restore both the removed selection and the pasted text.
-      editor.replaceText(body.slice(0, start) + normalized + body.slice(end));
-      editor.cursorOffset = buffer.stringIndexToCellOffset(start + normalized.length);
+      setNote(editor, body.slice(0, start) + normalized + body.slice(end), start + normalized.length);
     } else {
       editor.insertText(normalized);
     }
