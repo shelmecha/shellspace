@@ -12,3 +12,7 @@ dist/
 /docs/decisions.md
 /docs/expert-review.md
 herdr/mods/*/jsconfig.json
+# Private: local notes and agent rules. Public notes go in CHANGELOG.md.
+/AGENTS.md
+/PLAN.md
+/STATE.md
