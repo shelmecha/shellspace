@@ -33,7 +33,7 @@ cl /nologo /std:c++17 /O2 /MT /EHsc /W4 /LD "..\..\explorer\ShellspaceExplorer.c
 if errorlevel 1 exit /b %errorlevel%
 cl /nologo /std:c++17 /O2 /MT /EHsc /W4 "..\..\explorer\ShellspacePin.cpp" /link /SUBSYSTEM:WINDOWS /OUT:ShellspacePin.exe shell32.lib
 '@ | Set-Content -LiteralPath 'compile.cmd' -Encoding Ascii
-  & $env:ComSpec /d /c compile.cmd
+  & $env:ComSpec /d /c .\compile.cmd
   if ($LASTEXITCODE -ne 0) { throw 'Shellspace Explorer native compilation failed.' }
 
   & node (Join-Path $PSScriptRoot 'make-assets.mjs') $stage
