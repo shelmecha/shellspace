@@ -1,7 +1,8 @@
 {
   "name": "shellspace",
-  "version": "0.2.0-beta.2",
+  "version": "0.2.0-beta.3",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "scripts": {
     "start": "node_modules\\@oven\\bun-windows-x64\\bin\\bun.exe main.ts",

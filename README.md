@@ -11,7 +11,7 @@
   <a href="https://github.com/shelmecha/shellspace/releases"><img alt="Latest release" src="https://img.shields.io/github/v/release/shelmecha/shellspace?include_prereleases&amp;label=release"></a>
   <a href="https://github.com/shelmecha/shellspace/actions/workflows/test.yml"><img alt="Windows checks" src="https://github.com/shelmecha/shellspace/actions/workflows/test.yml/badge.svg?branch=main"></a>
   <img alt="Platform: Windows x64" src="https://img.shields.io/badge/platform-Windows%20x64-0078d4">
-  <a href="BETA-TERMS.md"><img alt="Beta terms: free for personal and work use" src="https://img.shields.io/badge/beta%20terms-free%20to%20use-6f42c1"></a>
+  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-6f42c1"></a>
 </p>
 
 <p align="center">
@@ -280,8 +280,22 @@ Shellspace uses OpenTUI, Bun and SQLite. `npm run release` does not upload anyth
 
 </details>
 
+## Want to help?
+
+Shellspace is open source, and you do not need to write code to help.
+
+- **Try it** and [tell us what confused you](https://github.com/shelmecha/shellspace/issues/new/choose).
+- **Fix something small** and open a pull request. [Contributing](CONTRIBUTING.md) has the steps.
+- **Have a bigger idea?** [Open an issue](https://github.com/shelmecha/shellspace/issues/new/choose) first so we can talk about it.
+
 ## Help
 
 - [Report a bug or suggest an idea](https://github.com/shelmecha/shellspace/issues/new/choose). Issues are public, so leave out private paths and notes.
 - [Report a security problem privately](SECURITY.md)
-- [Offline guide](docs/guide.md) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [Beta terms](BETA-TERMS.md)
+- [Offline guide](docs/guide.md) · [Changelog](CHANGELOG.md)
+
+## License
+
+[MIT](LICENSE). Use it, change it and share it. Included libraries keep their own licenses.
+
+The beta.2 download still contains its older beta terms. The next version will include the MIT license.

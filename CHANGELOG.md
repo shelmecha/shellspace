@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.2.0-beta.3] - Unreleased
+
+- Shellspace is now open source under the [MIT license](https://github.com/shelmecha/shellspace/blob/main/LICENSE). You can use, change and share it. The ZIP includes `LICENSE.txt` in place of the beta terms.
+
 ## [0.2.0-beta.2] - 2026-12-29
 
 - Find project notes after reopening Shellspace. A dot marks favorites with notes. Press **J** to skip empty folders, or click **Next favorite with notes** on an empty board.

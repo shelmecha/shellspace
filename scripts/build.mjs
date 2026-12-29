@@ -21,7 +21,7 @@ const hash = file => createHash("sha256").update(readFileSync(file)).digest("hex
 function notices() {
   const entries = ["Shellspace | Runtime dependency notices", "Bun " + pkg.dependencies["@oven/bun-windows-x64"],
     "https://github.com/oven-sh/bun", readFileSync("licenses/Bun-1.4.5.md","utf8"),
-    readFileSync("licenses/LGPL-2.0.txt", "utf8")]
+    readFileSync("licenses/LGPL-2.0.txt", "utf8"), readFileSync("licenses/REBUILD.md", "utf8")]
   for (const [dir, entry] of Object.entries(lock.packages)) {
     if (!dir || entry.dev || entry.os && !entry.os.includes("win32") || entry.cpu && !entry.cpu.includes("x64")) continue
     const files = readdirSync(dir).filter(file => /^(license|patents|notice|authors|ffmpeg-source)/i.test(file)).sort()
@@ -42,7 +42,7 @@ try {
     "--windows-description", "Favorite folders and sticky notes", "main.ts", "--outfile", exe], {stdio:"inherit"})
   // The portable build ships the offline guide instead of the GitHub tour.
   copyFileSync("docs/guide.md", join(stage,"README.md"))
-  copyFileSync("BETA-TERMS.md", join(stage,"BETA-TERMS.md"))
+  copyFileSync("LICENSE", join(stage,"LICENSE.txt"))
   copyFileSync("CHANGELOG.md", join(stage,"CHANGELOG.md"))
   mkdirSync(join(stage, "docs"))
   copyFileSync("docs/board.png", join(stage,"docs","board.png"))

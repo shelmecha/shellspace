@@ -33,15 +33,15 @@ try {
   execFileSync(join(system,"tar.exe"), ["-xf",name], {cwd:tmp})
   unlinkSync(join(tmp,name))
   assert.deepEqual(readdirSync(tmp).sort(), [
-    "BETA-TERMS.md","CHANGELOG.md","README.md","SHA256SUMS.txt","Shellspace.exe","THIRD-PARTY-NOTICES.txt","docs",
+    "CHANGELOG.md","LICENSE.txt","README.md","SHA256SUMS.txt","Shellspace.exe","THIRD-PARTY-NOTICES.txt","docs",
   ])
   assert.deepEqual(readdirSync(join(tmp,"docs")), ["board.png"])
   assert.equal(hash(join(tmp,"README.md")),hash(resolve("docs","guide.md")))
-  assert.equal(hash(join(tmp,"BETA-TERMS.md")),hash(resolve("BETA-TERMS.md")))
+  assert.equal(hash(join(tmp,"LICENSE.txt")),hash(resolve("LICENSE")))
   assert.equal(hash(join(tmp,"CHANGELOG.md")),hash(resolve("CHANGELOG.md")))
   assert.equal(hash(join(tmp,"docs","board.png")),hash(resolve("docs","board.png")))
   const notices = readFileSync(join(tmp,"THIRD-PARTY-NOTICES.txt"),"utf8")
-  for (const text of ["GNU LIBRARY GENERAL PUBLIC LICENSE", "GNU LESSER GENERAL PUBLIC LICENSE", "PATENTS-LIBWEBP", "AUTHORS-LIBWEBP", "FFMPEG-SOURCE.md", "MIT license terms for Bun", "sync-webkit-source"]) {
+  for (const text of ["GNU LIBRARY GENERAL PUBLIC LICENSE", "GNU LESSER GENERAL PUBLIC LICENSE", "PATENTS-LIBWEBP", "AUTHORS-LIBWEBP", "FFMPEG-SOURCE.md", "MIT license terms for Bun", "sync-webkit-source", "Rebuild Shellspace with a modified runtime"]) {
     assert.ok(notices.includes(text), "Missing runtime notice: " + text)
   }
   assert.equal(hash(exe),hash(resolve("dist","Shellspace.exe")))
