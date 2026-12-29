@@ -80,6 +80,17 @@ function makeComObject(slots: Record<number, JSCallback>, size = 16) {
   return { pointer: ptr(instance), vtable, instance }
 }
 
+// Windows can hold a DLL or program for a moment after its process exits.
+async function removeWhenReleased(dir: string) {
+  for (let attempt = 1; ; attempt++) {
+    try { return rmSync(dir, { recursive: true, force: true }) }
+    catch (error) {
+      if (attempt === 40) throw error
+      await Bun.sleep(250)
+    }
+  }
+}
+
 const addRef = (object: Pointer) => {
   const fn = CFunction({ ptr: method(object, 1), args: ["ptr"], returns: "u32" })
   try { return fn(object) } finally { fn.close() }
@@ -336,7 +347,7 @@ function exerciseNative(dir: string) {
 if (runNativeProbe) exerciseNative(process.argv[3])
 else test.skipIf(process.platform !== "win32" || !existsSync(DLL) || !existsSync(EXE))(
   "Explorer COM invocation and classic helper save items and add folders to Favorites",
-  () => {
+  async () => {
     const dir = realpathSync.native(mkdtempSync(join(tmpdir(), "shellspace-com-")))
     try {
       const folder = join(dir, "Folder 雪 & [test]")
@@ -353,7 +364,7 @@ else test.skipIf(process.platform !== "win32" || !existsSync(DLL) || !existsSync
           SHELLSPACE_EXPLORER_SYNC: "1" },
         windowsHide: true, encoding: "utf8", timeout: 15000,
       })
-    } finally { rmSync(dir, { recursive: true, force: true, maxRetries: 5 }) }
+    } finally { await removeWhenReleased(dir) }
   },
-  20000,
+  30000,
 )
