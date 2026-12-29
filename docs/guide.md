@@ -4,7 +4,9 @@ Keep favorite folders on the left and sticky notes on the right. Open PowerShell
 
 ## Start on Windows x64
 
-Extract the ZIP and open **Shellspace.exe** in a terminal at least 60 columns wide and 20 rows tall. The executable includes the app runtime. You can move it anywhere on this PC. This beta is unsigned.
+Compare the ZIP's SHA-256 hash with the matching `.sha256` file from the release page. Run `Get-FileHash .\<downloaded-zip> -Algorithm SHA256` from PowerShell, replacing `<downloaded-zip>` with the real filename. If the hashes differ, download both files again before extracting.
+
+Extract the ZIP. Open PowerShell in the extracted folder and run `.\Shellspace.exe` in a terminal at least 60 columns wide and 20 rows tall. The executable includes the app runtime. This beta is unsigned. The browser demo stores its notes separately. Herdr and File Explorer integrations install from a source checkout.
 
 See BETA-TERMS.md for personal and work use, third-party rights and rebuilding the app. Share the [release page](https://github.com/shelmecha/shellspace/releases/tag/v0.2.0-beta.1) instead of redistributing the ZIP.
 
@@ -87,7 +89,7 @@ From the same checkout, run `npm run build` and `npm run build:explorer` before 
 
 ## Backup and recovery
 
-The local database is `%LOCALAPPDATA%\Shellspace\shellspace.sqlite3`. It contains folder paths and note text in plain form. Keep backups private. Before upgrading, close the app and keep a copy of the data folder. Updating the executable leaves that folder in place.
+The default database is `%LOCALAPPDATA%\Shellspace\shellspace.sqlite3`. It contains folder paths and note text in plain form. Keep backups private. If you use a separate profile, use the same `--data-root` or `SHELLSPACE_DATA_ROOT` for backup and restore. The data folder is `Shellspace` inside that profile root.
 
 From PowerShell in the extracted directory, save a snapshot to a **new** filename on a local NTFS volume.
 
@@ -95,7 +97,7 @@ From PowerShell in the extracted directory, save a snapshot to a **new** filenam
 .\Shellspace.exe --backup "$HOME\Shellspace-backup.sqlite3"
 ```
 
-To recover, close **all** Shellspace windows. In Explorer open `%LOCALAPPDATA%` and rename the entire `Shellspace` folder to an unused name such as `Shellspace-before-restore`. Keep it until you verify the restored board. If no data folder exists, skip the rename. Restore only a trusted backup made with this command.
+To recover, close all Shellspace windows and the Herdr drawer. Wait for any pending changes to save and avoid using **Save to Shellspace** in File Explorer until you finish. In Explorer open `%LOCALAPPDATA%` (or your separate profile root) and rename the entire `Shellspace` folder to an unused name such as `Shellspace-before-restore`. Keep it until you verify the restored board. If no data folder exists, skip the rename. Restore only a trusted backup made with this command.
 
 ```powershell
 .\Shellspace.exe --restore "$HOME\Shellspace-backup.sqlite3"
@@ -103,6 +105,16 @@ To recover, close **all** Shellspace windows. In Explorer open `%LOCALAPPDATA%` 
 
 Open the app and check a favorite and note. Restore refuses to replace an existing database. To undo, close the app, move the restored folder aside, then rename the original folder back to `Shellspace`.
 
+## Upgrade or remove Shellspace
+
+1. Save any open drafts, close the app with **Q** and close the Herdr drawer if you use it. Make a snapshot with `--backup` after any pending changes have saved.
+2. Verify and extract the new ZIP into a fresh folder. Keep the older copy and snapshot until you check the new version.
+3. Run the new executable. It opens the same profile when launched with the same data root. Select a saved favorite and verify its notes before removing the old folder.
+
+To remove the portable app, close it and delete the extracted copy. Your data folder stays in place. Use the Explorer uninstall script separately if you installed those menus. If you added the Herdr integration, restore the affected layout and mods from your pre-install backup, preserving any later edits you need. Keep a private backup before removing any profile data.
+
 ## Verify or report a problem
 
-Compare `Get-FileHash .\Shellspace.exe -Algorithm SHA256` with `SHA256SUMS.txt` in the ZIP. For feedback, open a repository issue with the output of `.\Shellspace.exe --version`, Windows and terminal versions, terminal dimensions, steps, and expected and actual behavior. Remove private paths and note text first. Never attach the database.
+Compare `Get-FileHash .\Shellspace.exe -Algorithm SHA256` with `SHA256SUMS.txt` in the ZIP. For feedback, open a [GitHub issue](https://github.com/shelmecha/shellspace/issues/new/choose). Include the output of `.\Shellspace.exe --version`, Windows and terminal versions, terminal dimensions, steps, and expected and actual behavior. Describe whether you used the ZIP, a source build, the browser demo, Herdr or the Explorer menu.
+
+Issues are public. Replace private paths and notes with sample data and review screenshots and error text before attaching them. Keep the database, backups and full board exports private.
