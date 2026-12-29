@@ -24,7 +24,7 @@ Browser notes stay in this browser profile. Clearing site data or resetting the 
 
 **[Download the Windows x64 ZIP](https://github.com/shelmecha/shellspace/releases/download/v0.2.0-beta.1/Shellspace-0.2.0-beta.1-windows-x64.zip)** · [SHA-256](https://github.com/shelmecha/shellspace/releases/download/v0.2.0-beta.1/Shellspace-0.2.0-beta.1-windows-x64.zip.sha256) · [Release notes](https://github.com/shelmecha/shellspace/releases/tag/v0.2.0-beta.1)
 
-This unsigned, portable beta includes its runtime. The ZIP contains the standalone app. Herdr and File Explorer integrations are optional and install separately from a source checkout. See [beta terms](BETA-TERMS.md) for permitted use.
+This unsigned, portable beta includes its runtime. The ZIP contains the standalone app. Herdr and File Explorer integrations are optional and install separately from a source checkout. See [beta terms](https://github.com/shelmecha/shellspace/blob/v0.2.0-beta.1/BETA-TERMS.md) for permitted use.
 
 1. Download the ZIP and its `.sha256` file to the same folder. Open PowerShell there to check the download.
 

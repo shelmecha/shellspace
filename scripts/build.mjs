@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process"
 import { createHash } from "node:crypto"
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs"
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs"
 import { join, resolve } from "node:path"
 import pkg from "../package.json" with { type: "json" }
 import lock from "../package-lock.json" with { type: "json" }
@@ -10,9 +10,10 @@ if (process.env.GITHUB_REF_TYPE === "tag" && process.env.GITHUB_REF_NAME !== "v"
   throw new Error("The tag must match package.json.")
 const dist = resolve("dist")
 mkdirSync(dist, {recursive:true})
-const stage = mkdtempSync(join(dist, "stage-"))
+const rehearsal = mkdtempSync(join(dist, "stage-"))
+const stage = join(rehearsal, "payload")
 const name = "Shellspace-" + pkg.version + "-windows-x64.zip"
-const archive = join(dist, name)
+const archive = join(rehearsal, name)
 const bun = resolve("node_modules/@oven/bun-windows-x64/bin/bun.exe")
 const tar = join(process.env.SystemRoot, "System32", "tar.exe")
 const hash = file => createHash("sha256").update(readFileSync(file)).digest("hex")
@@ -34,9 +35,10 @@ function notices() {
 }
 
 try {
+  mkdirSync(stage)
   const exe = join(stage, "Shellspace.exe")
   execFileSync(bun, ["build", "--compile", "--no-compile-autoload-dotenv", "--no-compile-autoload-bunfig",
-    "--windows-title", "Shellspace", "--windows-version", pkg.version.split("-")[0] + ".0",
+    "--windows-title", "Shellspace", "--windows-version", pkg.version.split("-")[0] + "." + (pkg.version.match(/-beta\.(\d+)$/)?.[1] ?? "0"),
     "--windows-description", "Favorite folders and sticky notes", "main.ts", "--outfile", exe], {stdio:"inherit"})
   // The portable build ships the offline guide instead of the GitHub tour.
   copyFileSync("docs/guide.md", join(stage,"README.md"))
@@ -49,7 +51,14 @@ try {
   execFileSync(tar, ["-a", "-cf", "../" + name, ...readdirSync(stage).sort()], {cwd:stage})
   writeFileSync(archive + ".sha256", hash(archive) + "  " + name + "\n")
   copyFileSync(exe, join(dist,"Shellspace.exe"))
-  console.log(archive)
+  // Native integration tests need the new executable. Keep the ZIP private until all checks pass.
+  if (process.argv.includes("--release")) {
+    execFileSync(process.execPath, [process.env.npm_execpath, "test"], {stdio:"inherit"})
+    execFileSync(process.execPath, ["scripts/verify-release.mjs", rehearsal], {stdio:"inherit"})
+  }
+  renameSync(archive, join(dist, name))
+  renameSync(archive + ".sha256", join(dist, name + ".sha256"))
+  console.log(join(dist, name))
 } finally {
-  rmSync(stage, {recursive:true, force:true})
+  rmSync(rehearsal, {recursive:true, force:true})
 }

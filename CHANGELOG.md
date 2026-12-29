@@ -1,7 +1,8 @@
 # Changelog
 
-## [Unreleased]
+## [0.2.0-beta.2] - Unreleased
 
+- Keep pending changes from the Herdr drawer until the database has committed them. Reopening after an interruption can finish the save without duplicating it.
 - Show web addresses in sticky notes as short underlined names, in the Windows app and the Herdr drawer. Ctrl+click opens a link in the browser. Type `[name](address)` to choose the name. The note keeps the full address.
 - Edit sticky notes in the Herdr drawer. **Notes** lists each note's first line and folder below the pins. Click one to edit it in a card beside the drawer. Add, recolor, pin, drag and delete notes there too.
 - Share one board between Herdr and the Windows app: notes, pins, order and folder colors. Changes in one appear in the other by themselves.

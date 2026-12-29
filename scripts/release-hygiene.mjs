@@ -15,9 +15,11 @@ if (!manifest.version || lock.version !== manifest.version || lock.packages?.[''
   problems.push('package.json and both root versions in package-lock.json must agree.');
 }
 
-const latestRelease = read('CHANGELOG.md').match(/^##\s+\[([^\]]+)\] - \d{4}-\d{2}-\d{2}\s*$/m);
+const latestRelease = read('CHANGELOG.md').match(/^## +\[([^\]]+)\] - (Unreleased|\d{4}-\d{2}-\d{2})\s*$/m);
 if (!latestRelease || latestRelease[1] !== manifest.version) {
-  problems.push(`The latest dated CHANGELOG.md entry must match package.json version ${manifest.version}.`);
+  problems.push(`The latest CHANGELOG.md version must match package.json version ${manifest.version}.`);
+} else if (process.env.GITHUB_REF_TYPE === 'tag' && latestRelease[2] === 'Unreleased') {
+  problems.push('Date the CHANGELOG.md entry before tagging the release.');
 }
 
 const workflowPath = '.github/workflows/';

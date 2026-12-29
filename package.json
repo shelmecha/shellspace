@@ -1,6 +1,6 @@
 {
   "name": "shellspace",
-  "version": "0.2.0-beta.1",
+  "version": "0.2.0-beta.2",
   "private": true,
   "type": "module",
   "scripts": {
@@ -8,7 +8,7 @@
     "test": "tsc --noEmit && node_modules\\@oven\\bun-windows-x64\\bin\\bun.exe test",
     "build": "node scripts/build.mjs",
     "build:explorer": "powershell -NoProfile -ExecutionPolicy Bypass -File explorer/build.ps1",
-    "release": "npm run build:explorer && npm run build && npm test && node scripts/verify-release.mjs"
+    "release": "node scripts/release-hygiene.mjs --check && node --test scripts/test-demo-storage.mjs && npm run build:explorer && node scripts/build.mjs --release"
   },
   "dependencies": {
     "@opentui/core": "0.9.18",

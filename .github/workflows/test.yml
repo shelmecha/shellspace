@@ -18,5 +18,6 @@ jobs:
         with:
           node-version: 26
       - run: node scripts/release-hygiene.mjs --check
+      - run: node --test scripts/test-demo-storage.mjs
       - run: npm ci
       - run: npm test

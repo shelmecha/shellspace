@@ -8,7 +8,7 @@ import { DatabaseSync } from "node:sqlite"
 import pkg from "../package.json" with { type: "json" }
 
 const name = "Shellspace-" + pkg.version + "-windows-x64.zip"
-const archive = resolve("dist", name)
+const archive = resolve(process.argv[2] ?? "dist", name)
 const hash = file => createHash("sha256").update(readFileSync(file)).digest("hex")
 assert.equal(readFileSync(archive+".sha256","utf8").trim(), hash(archive) + "  " + name)
 const tmp = mkdtempSync(join(tmpdir(), "Shellspace QA 雪 & "))
@@ -38,6 +38,8 @@ try {
   assert.deepEqual(readdirSync(join(tmp,"docs")), ["board.png"])
   assert.equal(hash(join(tmp,"README.md")),hash(resolve("docs","guide.md")))
   assert.equal(hash(join(tmp,"BETA-TERMS.md")),hash(resolve("BETA-TERMS.md")))
+  assert.equal(hash(join(tmp,"CHANGELOG.md")),hash(resolve("CHANGELOG.md")))
+  assert.equal(hash(join(tmp,"docs","board.png")),hash(resolve("docs","board.png")))
   const notices = readFileSync(join(tmp,"THIRD-PARTY-NOTICES.txt"),"utf8")
   for (const text of ["GNU LIBRARY GENERAL PUBLIC LICENSE", "GNU LESSER GENERAL PUBLIC LICENSE", "PATENTS-LIBWEBP", "AUTHORS-LIBWEBP", "FFMPEG-SOURCE.md", "MIT license terms for Bun", "sync-webkit-source"]) {
     assert.ok(notices.includes(text), "Missing runtime notice: " + text)
@@ -47,6 +49,18 @@ try {
   assert.equal(run(first, ["--version"]),pkg.version)
   assert.match(run(first, ["--help"]),/--restore/)
   assert.match(run(first, ["--backup"],1),/Invalid arguments/)
+  // Use a separate fresh profile so the legacy migration fixture below stays independent.
+  const fresh = join(tmp, "Fresh board")
+  const board = (...args) => JSON.parse(run(fresh, ["--board", ...args]))
+  assert.deepEqual(board().notes, [])
+  const body = "Resume here 雪 & check links"
+  const added = board(JSON.stringify({op:"note-add", folder:null, body, color:2}))
+  assert.equal(added.ok, true)
+  const reopened = board()
+  assert.equal(reopened.notes.length, 1)
+  assert.equal(reopened.notes[0].id, added.saved)
+  assert.equal(reopened.notes[0].body, body)
+  assert.equal(reopened.notes[0].color, 2)
   mkdirSync(join(first,"Shellspace"), {recursive:true})
   const seed = new DatabaseSync(dbPath(first))
   try {
@@ -83,7 +97,7 @@ try {
   const pinnedRem = JSON.parse(run(second, ["--pins-remove", String(pinnedAdd.saved)]))
   assert.equal(pinnedRem.pins.length, 1)
   assert.equal(pinnedRem.pins[0].kind, "folder")
-  console.log("ZIP integrity, isolated startup, backup, restore and overwrite guards passed.")
+  console.log("ZIP integrity, fresh board reopen, migration, backup, restore, overwrite guards and pins passed.")
 } finally {
   rmSync(tmp, {recursive:true,force:true,maxRetries:3})
 }

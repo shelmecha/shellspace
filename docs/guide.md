@@ -8,7 +8,7 @@ Compare the ZIP's SHA-256 hash with the matching `.sha256` file from the release
 
 Extract the ZIP. Open PowerShell in the extracted folder and run `.\Shellspace.exe` in a terminal at least 60 columns wide and 20 rows tall. The executable includes the app runtime. This beta is unsigned. The browser demo stores its notes separately. Herdr and File Explorer integrations install from a source checkout.
 
-See BETA-TERMS.md for personal and work use, third-party rights and rebuilding the app. Share the [release page](https://github.com/shelmecha/shellspace/releases/tag/v0.2.0-beta.1) instead of redistributing the ZIP.
+See BETA-TERMS.md for personal and work use, third-party rights and rebuilding the app. Share the [release page](https://github.com/shelmecha/shellspace/releases) instead of redistributing the ZIP.
 
 1. Press **F**. Paste a folder path or choose **Browse**. Add a label if you like. Press **Ctrl+S**.
 2. Press **N** and type on the new sticky. Open **…** to pick a paper color. Press **Ctrl+S** to save.
