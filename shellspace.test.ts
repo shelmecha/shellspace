@@ -61,6 +61,82 @@ test("add a favorite, write and edit a note, reopen and remove the favorite", ()
   } finally { await t.dispose() }
 }), 15000)
 
+for (const [width, height] of [[60,20], [80,24], [120,35]]) {
+  test(`return to saved project notes without launching a shell at ${width}x${height}`, async () => {
+    const folders = Array.from({length:12}, (_, i) => ({
+      id:12-i, name:"Studio " + (12-i), path:"C:\\Sample\\" + (12-i),
+    }))
+    const note = {id:1, folder_id:1, body:"Review proofs Friday", color:1}
+    const t = await createTestRenderer({width,height})
+    try {
+      const calls: object[] = []
+      const {state, refreshBoard} = mount(t.renderer, action => {
+        calls.push(action)
+        return {folders, notes:[note], saved:null}
+      })
+      await t.flush()
+      const lines = t.captureCharFrame().split("\n")
+      const y = lines.findIndex(line => line.includes("J Next favorite with notes"))
+      expect(y).toBeGreaterThan(0)
+      expect(lines.join("\n")).toContain("1 favorite has notes.")
+      expect(lines.join("\n")).toContain("Press N to add a note here.")
+      if (width === 60) expect(lines.join("\n")).not.toContain("Studio 1 ")
+      t.mockInput.pressKey("j")
+      await t.flush()
+      expect(state.folderId).toBe(1)
+      await t.mockMouse.click(4, 5)
+      await t.flush()
+      expect(state.folderId).toBeNull()
+      await t.mockMouse.click(lines[y].indexOf("Next"), y)
+      await t.flush()
+      expect(state.folderId).toBe(1)
+      expect(t.captureCharFrame()).toContain("Review proofs Friday")
+      expect(t.captureCharFrame().split("\n").find(line => line.includes("› Studio 1"))).toContain("•")
+      t.mockInput.pressKey("j")
+      await t.flush()
+      expect(state.message).toContain("Only this favorite")
+      refreshBoard(() => ({folders, notes:[note, {...note,id:2,folder_id:10}]}))
+      t.mockInput.pressKey("TAB")
+      t.mockInput.pressKey("j")
+      await t.flush()
+      expect(state.focus).toBe("notes")
+      expect(state.folderId).toBe(10)
+      t.mockInput.pressKey("j")
+      await t.flush()
+      expect(state.folderId).toBe(1)
+      expect(calls).toEqual([{op:"load"}])
+      t.mockInput.pressKey("m")
+      await t.flush()
+      t.mockInput.pressKey("j")
+      await t.flush()
+      expect(state.folderId).toBe(1)
+      expect((t.renderer.currentFocusedRenderable as TextareaRenderable).plainText).toContain("j")
+    } finally { await t.dispose() }
+  })
+}
+
+test("jump hints count only current favorites and leave room for long titles", async () => {
+  const t = await createTestRenderer({width:60,height:20})
+  const folders = [{id:1, name:"Long project name ".repeat(5), path:"C:\\Sample"}]
+  const note = {id:1, folder_id:99, body:"Elsewhere", color:0}
+  try {
+    const {state,refreshBoard} = mount(t.renderer, () => ({folders,notes:[note],saved:null}))
+    await t.flush()
+    expect(t.captureCharFrame()).not.toContain("Next favorite")
+    t.mockInput.pressKey("j")
+    await t.flush()
+    expect(state.message).toBe("No favorites have notes yet.")
+    expect(state.folderId).toBeNull()
+    refreshBoard(() => ({folders,notes:[{...note,folder_id:1}]}))
+    await t.flush()
+    expect(state.message).toBe("")
+    const line = t.captureCharFrame().split("\n")[7]
+    expect(line).toContain("Long")
+    expect(line).toContain("• │")
+    expect(t.captureCharFrame()).toContain("1 favorite has notes.")
+  } finally { await t.dispose() }
+})
+
 test("shows an external folder pin after the active draft closes", () => isolated(async tmp => {
   const send = (data:object) => request(data,tmp)
   const t = await createTestRenderer({width:80,height:24})

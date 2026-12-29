@@ -82,6 +82,7 @@ The table covers the current source checkout.
 | Sticky note clipboard options | <kbd>F6</kbd> on the board |
 | Open a link in a note | <kbd>Ctrl</kbd> + click |
 | Save or confirm · cancel | <kbd>Ctrl</kbd> + <kbd>S</kbd> · <kbd>Esc</kbd> |
+| Next favorite with notes (•) | <kbd>J</kbd> skips empty folders and wraps to the first match |
 | Refresh · quit the board | <kbd>F5</kbd> · <kbd>Q</kbd> |
 
 ## File and folder pins in Herdr Desktop

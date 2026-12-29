@@ -16,6 +16,8 @@ See BETA-TERMS.md for personal and work use, third-party rights and rebuilding t
 
 **Global board** holds notes that belong to no folder. Shellspace starts there on each launch. Select a favorite to see its notes again.
 
+A **•** marks each favorite with saved notes. Press **J** to jump to the next one in the list. Press it again to keep going, wrapping to the first match after the last. On an empty board you can also click **Next favorite with notes**. This only changes the selection. Press **O** separately to open PowerShell.
+
 Click a sticky to type in place. Click **X** to save and close the editor. Clicking another note, the board or **✓** also saves. **Esc** discards your changes. Use **Expand** or **Ctrl+E** for more writing space. **Shrink** or **Ctrl+E** returns the same draft to the board. Your selection and undo history follow you between views.
 
 Select text and click **B**, **I**, **U** or **S** on the sticky to apply bold, italic, underline or strikethrough. The formatting marks stay visible so the text and cursor stay aligned. The paper color applies to the whole note.
@@ -34,6 +36,7 @@ Press **F6** on the board for sticky note clipboard options. **Copy on highlight
 | Add a note | N |
 | Edit a note | Click the sticky, press M, or press Enter in Notes |
 | Pin a note to the top, or unpin it | P |
+| Next favorite with notes | J |
 | Reorder notes or favorites | Shift+arrow keys in either pane |
 | Move a note | Drag its top row beside another note or onto a favorite |
 | Enlarge or shrink the editor | Expand or Ctrl+E, then Shrink to return |

@@ -2,6 +2,8 @@
 
 ## [0.2.0-beta.2] - Unreleased
 
+- Find project notes after reopening Shellspace. A dot marks favorites with notes. Press **J** to skip empty folders, or click **Next favorite with notes** on an empty board.
+
 - Before upgrading, keep a beta.1 backup for rollback. Beta.1 cannot read backups containing the new drawer recovery table.
 - Track each new drawer note separately so retrying a save cannot replace a different note containing the same text.
 - Keep pending changes from the Herdr drawer until the database has committed them. Reopening after an interruption can finish the save without duplicating it.

@@ -15,6 +15,7 @@ import { bindClipboardFeedback, copyHighlight, copyKeyboardHighlight, rightClick
 
 export type BoardState = {
   folders: { id: number; name: string; path: string; color?: string | null }[];
+  projectsWithNotes?: ReadonlySet<number>;
   notes: { id: number; body: string; color: number; pinned?: number; width?: number | null; height?: number | null }[];
   folderId: number | null;
   noteId: number | null;
@@ -318,6 +319,7 @@ export function board(
     const paint = color && folderPaint[color];
     if (paint) label(row, Array(rows).fill("▌").join("\n"), 1, 0, 1, paint, { height: rows });
     const title = label(row, name, 2, 0, split - 5, ink, { height: rows })!;
+    if (state.projectsWithNotes?.has(id)) label(row, "•", split - 3, 0, 1, palette.focus);
     root.add(row);
     folderRows.push({ id, row, target(on) {
       row.backgroundColor = on ? palette.selected : fill;
@@ -355,7 +357,14 @@ export function board(
     if (overflow) label(root, `${start + 1}–${end} / ${items.length}`, 3, bodyEnd - 1, split - 5, palette.muted);
   }
 
-  if (!state.notes.length) {
+  if (!state.notes.length && state.projectsWithNotes?.size) {
+    const count = state.projectsWithNotes.size;
+    label(root, folder ? "No notes in this folder." : "No notes on Global.", boardX, gridY + 1, boardWidth);
+    label(root, count === 1 ? "• 1 favorite has notes." : `• ${count} favorites have notes.`,
+      boardX, gridY + 2, boardWidth, palette.muted);
+    button("J Next favorite with notes", boardX, gridY + 4, "j", true, true);
+    label(root, "Press N to add a note here.", boardX, gridY + 6, boardWidth, palette.muted);
+  } else if (!state.notes.length) {
     label(root, "No notes yet", boardX, gridY + 1, boardWidth);
     label(root, "Press N to add a note.", boardX, gridY + 2, boardWidth, palette.muted);
   } else {

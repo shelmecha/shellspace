@@ -25,12 +25,16 @@ export function mount(renderer: CliRenderer, send: (action: object) => Snapshot 
   type Draft = InlineNote & { prior?: Note; conflict?: string; size?: {width:number; height:number} }
   let draft: Draft | undefined
   const unsavedId = -1
+  const noProjects = "No favorites have notes yet."
+  const onlyProject = "Only this favorite has notes."
   const state: BoardState = {
     folders: [], notes: [], folderId: null, noteId: null, focus: "folders", message: "",
   }
 
   function draw() {
     state.folders = snapshot.folders
+    const populated = new Set(snapshot.notes.map(note => note.folder_id))
+    state.projectsWithNotes = new Set(state.folders.filter(f => populated.has(f.id)).map(f => f.id))
     if (!state.folders.some(f => f.id === state.folderId)) state.folderId = null
     state.notes = snapshot.notes.filter(n => n.folder_id === state.folderId)
     if (draft && !draft.prior) state.notes.unshift({id:unsavedId, body:draft.body, color:draft.color})
@@ -274,6 +278,26 @@ export function mount(renderer: CliRenderer, send: (action: object) => Snapshot 
         return
       }
       case "q": renderer.destroy(); return
+      case "j": {
+        // Follow the visible favorites order, even after a drag or an external reorder.
+        if (!state.projectsWithNotes?.size) {
+          state.message = noProjects
+          break
+        }
+        if (state.projectsWithNotes.size === 1 && state.folderId !== null && state.projectsWithNotes.has(state.folderId)) {
+          state.message = onlyProject
+          break
+        }
+        const start = state.folders.findIndex(f => f.id === state.folderId)
+        for (let offset = 1; offset <= state.folders.length; offset++) {
+          const next = state.folders[(start + offset) % state.folders.length]
+          if (state.projectsWithNotes?.has(next.id)) {
+            state.folderId = next.id
+            break
+          }
+        }
+        break
+      }
       case "folder":
         state.folderId = id || null
         state.focus = "folders"
@@ -387,6 +411,7 @@ export function mount(renderer: CliRenderer, send: (action: object) => Snapshot 
       const next = read()
       if (JSON.stringify([next.folders, next.notes]) === JSON.stringify([snapshot.folders, snapshot.notes])) return
       snapshot = { ...next, saved: null }
+      if (state.message === noProjects || state.message === onlyProject) state.message = ""
       draw()
     } catch { /* Retry after a transient read failure. F5 reports persistent errors. */ }
   }
