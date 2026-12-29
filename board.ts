@@ -7,7 +7,7 @@ import {
   type MouseEvent,
   type RenderContext,
 } from "@opentui/core";
-import { paper, paperInk, paperShade } from "./paper";
+import { folderPaint, paper, paperInk, paperShade } from "./paper";
 import { bindNoteFormatting, styledNote } from "./formatting";
 import { shortNote } from "./herdr/mods/shellspace/links.js";
 import { editorLinks, followLinks, setNoteCaret } from "./note-links";
@@ -48,12 +48,6 @@ const palette = {
   line: "#262626",
   button: "#202020",
   selected: "#252525",
-};
-
-// The same hex values as the folder colors in the Herdr drawer (pins.js).
-const folderPaint: Record<string, string> = {
-  red: "#d9534a", orange: "#cc7317", yellow: "#a8860f", green: "#3f9558",
-  blue: "#3b7fd1", purple: "#8465d4", pink: "#cc5490",
 };
 
 function divider(width: number): number {

@@ -765,6 +765,15 @@ test("folder order and colors match the shared board, and notes from Herdr appea
     const frame = t.captureCharFrame()
     expect(frame).toContain("From Herdr")
     expect(frame.split("\n")[8]).toStartWith(" ›▌" + first.name)
+    // E opens the same color for editing, and the board shows the new one.
+    app.act("e")
+    await t.flush()
+    for (const key of ["TAB","TAB","TAB"]) t.mockInput.pressKey(key)
+    t.mockInput.pressArrow("right")
+    t.mockInput.pressKey("s",{ctrl:true})
+    await t.flush()
+    expect(readBoard(tmp).folders[1]).toMatchObject({id:first.id,color:"purple"})
+    expect(app.state.folders[1].color).toBe("purple")
     // Global board has no place in the order.
     app.act("folder",0)
     t.mockInput.pressArrow("down",{shift:true})

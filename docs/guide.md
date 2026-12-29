@@ -33,6 +33,7 @@ Press **F6** on the board for sticky note clipboard options. **Copy on highlight
 | Switch panes, move, refresh | Tab, arrow keys, F5 |
 | Launch the selected favorite | Enter in Favorites or O |
 | Add, edit or remove a favorite | F, E, R |
+| Color a favorite | Press E, then click a color, or Tab to **Color** and use the left and right arrow keys |
 | Add a note | N |
 | Edit a note | Click the sticky, press M, or press Enter in Notes |
 | Pin a note to the top, or unpin it | P |

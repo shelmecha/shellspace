@@ -3,7 +3,7 @@ import { realpathSync, statSync } from "node:fs"
 import { homedir } from "node:os"
 import { basename, dirname, resolve } from "node:path"
 import {
-  changed, checkBody, checkFolder, ConflictError, databasePath, listFolders, listNotes, makeStoreFolder, mutateStore, runStore,
+  changed, checkBody, checkFolder, checkFolderColor, ConflictError, databasePath, listFolders, listNotes, makeStoreFolder, mutateStore, runStore,
 } from "./herdr/mods/shellspace/store.mjs"
 import type { Folder, Note, Pin } from "./herdr/mods/shellspace/store.mjs"
 import { copyTextToClipboard, openFolder, openLink, revealInExplorer } from "./windows"
@@ -14,7 +14,7 @@ export type { Folder, Note, Pin }
 type Snapshot = ReturnType<typeof runStore>
 type ExternalAction = { op: "open-link", url: string } | { op: "open", path: string } | { op: "reveal-file", path: string } | { op: "copy-path", path: string }
 type Change =
-  | { op: "folder", path: string, name?: string, prior?: Folder }
+  | { op: "folder", path: string, name?: string, color?: string | null, prior?: Folder }
   | { op: "remove-folder", prior: Folder }
   | { op: "note", folder: number | null, body: string, color: number, prior?: Note, size?: { width: number, height: number } }
   | { op: "remove-note", folder: number | null, prior: Note }
@@ -83,7 +83,15 @@ function mutate(db: Database, data: Change): { saved?: number, savedKey?: string
       throw new ConflictError(changed)
   }
   switch (data.op) {
-    case "folder": return { saved: saveFolder(db, data) }
+    case "folder": {
+      const id = saveFolder(db, data)
+      // An unchanged choice keeps a newer color from the other version.
+      if (data.color !== undefined && data.color !== (data.prior?.color ?? null)) {
+        checkFolderColor(data.color)
+        db.run("UPDATE folders SET color=? WHERE id=?", [data.color, id])
+      }
+      return { saved: id }
+    }
     case "remove-folder":
       db.run("DELETE FROM folders WHERE id=?", [data.prior.id])
       return {}

@@ -12,6 +12,12 @@ export const paper = [
   { name: "Lilac", color: "#d9c7f2" },
 ] as const;
 
+// The same hex values as the folder colors in the Herdr drawer (pins.js).
+export const folderPaint: Record<string, string> = {
+  red: "#d9534a", orange: "#cc7317", yellow: "#a8860f", green: "#3f9558",
+  blue: "#3b7fd1", purple: "#8465d4", pink: "#cc5490",
+};
+
 export function paperShade(color: string, active = false) {
   const { r, g, b } = RGBA.fromHex(color);
   const factor = active ? 0.74 : 0.87;

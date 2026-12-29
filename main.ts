@@ -126,7 +126,7 @@ export function mount(renderer: CliRenderer, send: (action: object) => Snapshot 
         if (op === "note") {
           saveNote(result.body ?? "", result.color ?? 0, draft?.prior, saveCopy)
         } else {
-          snapshot = send({op, prior, folder:state.folderId, path:result.path ?? "", name:result.name ?? ""})
+          snapshot = send({op, prior, folder:state.folderId, path:result.path ?? "", name:result.name ?? "", color:result.folderColor})
         }
       } catch (e) {
         if (op === "note" && e instanceof ConflictError) {
@@ -347,7 +347,7 @@ export function mount(renderer: CliRenderer, send: (action: object) => Snapshot 
         break
       case "f": return edit({kind:"folder",title:"Add favorite"}, "folder")
       case "e":
-        if (folder) return edit({kind:"folder", title:"Edit favorite", name:folder.name, path:folder.path}, "folder", folder)
+        if (folder) return edit({kind:"folder", title:"Edit favorite", name:folder.name, path:folder.path, folderColor:folder.color}, "folder", folder)
         break
       case "r":
         if (folder) return edit({kind:"confirm",title:"Remove favorite?",name:folder.name}, "remove-folder", folder)

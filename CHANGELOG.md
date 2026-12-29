@@ -3,6 +3,7 @@
 ## [0.2.0-beta.3] - Unreleased
 
 - Shellspace is now open source under the [MIT license](https://github.com/shelmecha/shellspace/blob/main/LICENSE). You can use, change and share it. The ZIP includes `LICENSE.txt` in place of the beta terms.
+- Choose a folder's color in the Windows app when you add or edit a favorite. The Herdr drawer shows the same color.
 - Fix the board getting stuck when a terminal does not report dragging and you let go of a note's corner outside the note.
 - Fix building the Explorer menu on PCs where Windows does not run programs from the current folder by name.
 

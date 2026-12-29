@@ -88,6 +88,7 @@ The Windows app and the Herdr drawer share the same notes. The browser demo keep
 | Switch panes and move | <kbd>Tab</kbd> then arrow keys, or click |
 | Open a folder in PowerShell | <kbd>Enter</kbd> in Favorites or <kbd>O</kbd> |
 | Add, edit or remove a favorite | <kbd>F</kbd> · <kbd>E</kbd> · <kbd>R</kbd> |
+| Color a favorite (coming in beta.3) | <kbd>E</kbd>, then pick a color |
 | Add, edit or delete a note | <kbd>N</kbd> · <kbd>M</kbd> or <kbd>Enter</kbd> in Notes · <kbd>D</kbd> |
 | Pin a note to the top, or unpin it | <kbd>P</kbd> |
 | Reorder notes or favorites | <kbd>Shift</kbd> + arrow keys in either pane |

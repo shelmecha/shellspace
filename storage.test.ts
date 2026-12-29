@@ -373,6 +373,19 @@ test("notes keep one order: new on top, the newest pin first, and an unpinned no
   expect(() => send({op:"note-place",id:99,anchor:c,after:true})).toThrow("F5")
 })
 
+test("a folder edit sets, keeps and clears its color", () => {
+  const [plain] = send({op:"folder",path:project,name:"Work",color:"green"}).folders
+  expect(plain).toMatchObject({ name:"Work", color:"green" })
+  const edit = (color:unknown, prior = plain) => send({op:"folder",path:project,name:"Work",color,prior}).folders[0].color
+  // Herdr picked a color while the form was open: saving without a new choice keeps it.
+  send({op:"folder-color",key:"folder:" + plain.id,color:"blue"})
+  expect(edit("green")).toBe("blue")
+  expect(edit("red")).toBe("red")
+  expect(() => edit("teal")).toThrow("Unknown folder color")
+  expect(load().pins[0].color).toBe("red")
+  expect(edit(null, load().folders[0])).toBeNull()
+})
+
 test("a pin, move or drag in one version never blocks or loses an edit in the other", () => {
   const folder = send({op:"folder",path:project}).folders[0]
   const id = add("first", folder.id)

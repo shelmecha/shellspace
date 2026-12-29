@@ -353,6 +353,43 @@ test("Save accepts small movements between text and padding, but not releases ou
   }
 });
 
+for (const [width, height] of [[40, 19], [60, 20], [60, 21], [80, 24]] as const) {
+  test(`a folder's color can be picked by mouse and keyboard at ${width}x${height}`, async () => {
+    const t = await createTestRenderer({ width, height });
+    try {
+      const saved: unknown[] = [];
+      t.renderer.root.add(form(t.renderer, {
+        kind: "folder", title: "Edit favorite", path: "C:\\Fixture", name: "Studio", folderColor: "blue",
+      }, result => { saved.push(result.folderColor); }, () => {}, async () => null));
+      await t.flush();
+      const lines = () => t.captureCharFrame().split("\n");
+      const swatch = width < 48 ? 2 : 3;
+      const y = lines().findIndex(line => line.includes("Color "));
+      const x = lines()[y].indexOf("Color ") + 6;
+      expect(lines()[y]).toContain("Blue");
+      expect(lines()[y].indexOf("✓")).toBe(x + 5 * swatch + 1);
+      expect(lines().some(line => line.includes("Edit favorite"))).toBeTrue();
+      // The whole Save button fits above the frame's bottom edge.
+      const save = lines().findIndex(line => line.includes("Save Ctrl+S"));
+      expect(lines()[save + 2]).toContain("└");
+
+      await t.mockMouse.click(x + swatch + 1, y);
+      await t.flush();
+      expect(lines()[y]).toContain("Red");
+      t.mockInput.pressKey("s", { ctrl: true });
+      t.mockInput.pressArrow("left");
+      await t.flush();
+      expect(lines()[y]).toContain("None");
+      t.mockInput.pressKey("s", { ctrl: true });
+      t.mockInput.pressArrow("left");
+      t.mockInput.pressKey("RETURN");
+      expect(saved).toEqual(["red", null, "pink"]);
+    } finally {
+      await t.dispose();
+    }
+  });
+}
+
 test("folder feedback keeps input focus and leaves Save in place", async () => {
   const t = await createTestRenderer({ width: 60, height: 20 });
   try {

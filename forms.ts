@@ -12,7 +12,7 @@ import {
   type RenderContext,
   type TextOptions,
 } from "@opentui/core";
-import { paper, paperInk, paperShade } from "./paper";
+import { folderPaint, paper, paperInk, paperShade } from "./paper";
 import { bindNoteFormatting } from "./formatting";
 import { editorLinks, followLinks, noteCaret, noteText, setNoteCaret } from "./note-links";
 import { bindClipboardFeedback, copyKeyboardHighlight, rightClickPaste, type ClipboardOptions, type NoteClipboard } from "./note-clipboard";
@@ -24,6 +24,7 @@ export type FormData = {
   name?: string;
   body?: string;
   color?: number;
+  folderColor?: string | null;
   cursor?: number;
   conflict?: string;
   message?: string;
@@ -78,6 +79,7 @@ export function form(
 ): BoxRenderable {
   const isNote = data.kind === "note";
   let color = paper[data.color ?? 0] ? (data.color ?? 0) : 0;
+  let folderColor = data.folderColor ?? null;
   let conflict = isNote ? data.conflict : undefined;
   const overlay = new FormOverlay(ctx, {
     position: "absolute", top: 0, left: 0, right: 0, bottom: 0, zIndex: 1000,
@@ -103,7 +105,7 @@ export function form(
     return node;
   }
 
-  text(panel, data.title, {
+  const title = text(panel, data.title, {
     attributes: TextAttributes.BOLD, marginBottom: 1, truncate: true, fg: isNote ? paperInk : ink,
   });
   const feedback = new TextRenderable(ctx, {
@@ -114,6 +116,7 @@ export function form(
   let name: InputRenderable | undefined;
   let editor: TextareaRenderable | undefined;
   let picking = false;
+  let fitFolder: (() => void) | undefined;
 
   function readDraft() {
     if (!editor) return { ...data };
@@ -126,6 +129,7 @@ export function form(
     if (path && name) {
       result.path = cleanPath(path.value);
       result.name = name.value.trim();
+      result.folderColor = folderColor;
       if (!result.path) {
         feedback.content = "Enter a folder path or choose Browse.";
         path.focus();
@@ -161,9 +165,9 @@ export function form(
       submit();
     } else if (key.name === "tab") {
       consume();
-      const index = controls.indexOf(ctx.currentFocusedRenderable!);
       const step = key.shift ? -1 : 1;
-      controls[(index + step + controls.length) % controls.length]?.focus();
+      const open = controls.filter(control => control.visible);
+      open[(open.indexOf(ctx.currentFocusedRenderable!) + step + open.length) % open.length]?.focus();
     } else if (activate && !key.ctrl && !key.meta
       && (key.name === "return" || (activateOnSpace && key.name === "space"))) {
       consume();
@@ -271,6 +275,51 @@ export function form(
     return value.trim().replace(/^(["'])(.*)\1$/, "$2");
   }
 
+  function colorPicker() {
+    const choices = [null, ...Object.keys(folderPaint)];
+    const box = new BoxRenderable(ctx, {
+      flexDirection: "row", height: 1, flexShrink: 0, focusable: true,
+      onKeyDown(key) {
+        const step = key.name === "left" ? -1 : key.name === "right" ? 1 : 0;
+        if (!step || key.ctrl || key.meta) return keys(key, submit);
+        key.preventDefault();
+        key.stopPropagation();
+        folderColor = choices[(choices.indexOf(folderColor) + step + choices.length) % choices.length];
+        paint();
+      },
+    });
+    const label = text(box, "Color ", { width: 6 });
+    const swatches = choices.map(choice => text(box, "", {
+      width: 3, bg: choice ? folderPaint[choice] : hairline, fg: ink, attributes: TextAttributes.BOLD,
+      onMouseDown(event) {
+        if (event.button !== 0) return;
+        folderColor = choice;
+        box.focus();
+        paint();
+      },
+    }));
+    const chosen = text(box, "", { flexGrow: 1, flexShrink: 1, minWidth: 0, truncate: true, marginLeft: 1 });
+    function paint() {
+      // Closing the form blurs the row after its parts are gone.
+      if (label.isDestroyed) return;
+      const wide = ctx.width >= 48;
+      label.fg = chosen.fg = box.focused ? mint : muted;
+      swatches.forEach((swatch, i) => {
+        swatch.width = wide ? 3 : 2;
+        swatch.content = (choices[i] === folderColor ? " ✓" : "  ") + (wide ? " " : "");
+      });
+      chosen.content = (folderColor ? folderColor[0].toUpperCase() + folderColor.slice(1) : "None")
+        + (box.focused && wide ? "  ← →" : "");
+    }
+    box.on("focused", paint);
+    box.on("blurred", paint);
+    box.onSizeChange = paint;
+    paint();
+    panel.add(box);
+    controls.push(box);
+    return box;
+  }
+
   function folderForm() {
     text(panel, "Folder path", { fg: muted });
     const pathRow = row();
@@ -281,13 +330,23 @@ export function form(
     path = pathInput;
     field(pathRow, pathInput, { flexGrow: 1, flexShrink: 1, minWidth: 0 });
     const browseLabel = button(pathRow, "Browse", { width: 12 }, () => { void pickFolder(); });
-    text(panel, "Label (optional)", { fg: muted, marginTop: 1 });
+    const nameLabel = text(panel, "Label (optional)", { fg: muted, marginTop: 1 });
     const nameInput = new InputRenderable(ctx, {
       ...fieldStyle, value: data.name ?? "", maxLength: Number.MAX_SAFE_INTEGER,
       onKeyDown: (key) => keys(key, submit),
     });
     name = nameInput;
     field(panel, nameInput, { height: 3 });
+    const colorRow = colorPicker();
+    // Give up the gaps before the color row, then the row itself, so Save stays in view.
+    fitFolder = () => {
+      const rows = ctx.height;
+      nameLabel.marginTop = Number(rows >= 21);
+      colorRow.marginTop = Number(rows >= 22);
+      title.marginBottom = Number(rows >= 20);
+      colorRow.visible = rows >= 19;
+    };
+    fitFolder();
 
     async function pickFolder() {
       if (picking) return;
@@ -403,7 +462,10 @@ export function form(
     if (!retained && editor && data.cursor !== undefined) setNoteCaret(editor, data.cursor);
   }
   // The caller attaches the overlay. The size hook also covers deferred mounting.
-  overlay.onSizeChange = () => queueMicrotask(focusFirst);
+  overlay.onSizeChange = () => {
+    fitFolder?.();
+    queueMicrotask(focusFirst);
+  };
   queueMicrotask(focusFirst);
   overlay.on("destroyed", () => queueMicrotask(() => {
     if (!ctx.currentFocusedRenderable && previousFocus?.parent && !previousFocus.isDestroyed) {

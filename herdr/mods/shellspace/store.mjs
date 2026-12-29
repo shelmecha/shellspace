@@ -175,6 +175,11 @@ function checkPaper(color) {
   if (![0, 1, 2, 3].includes(/** @type {number} */ (color))) throw new Error("Unknown note color.");
 }
 
+/** @param {string | null} color */
+export function checkFolderColor(color) {
+  if (color !== null && !folderColors.includes(color)) throw new Error("Unknown folder color.");
+}
+
 /** @template T @param {T[]} keys @param {T} key @param {T} anchor @param {boolean} after */
 function arrange(keys, key, anchor, after) {
   const rest = keys.filter(value => value !== key);
@@ -214,7 +219,7 @@ const actions = {
   "folder-color": (db, { key, color }) => {
     const { table, id } = pinTarget(key, "folder");
     if (table !== "folders") throw new Error("Only folders have a color.");
-    if (color !== null && !folderColors.includes(color)) throw new Error("Unknown folder color.");
+    checkFolderColor(color);
     q(db, "UPDATE folders SET color=? WHERE id=?").run(color, id);
   },
   // Herdr kept its own order and colors before both versions shared them. They never replace a shared choice.
