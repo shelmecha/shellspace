@@ -456,13 +456,14 @@ export function board(
           if (event.button !== 0 || state.busy) return;
           event.stopPropagation();
           event.preventDefault();
+          drag = undefined;
           if (!atGrip(event)) {
             pressed = { x: event.x - card.x - 2, y: event.y - card.y - 1 };
             return;
           }
-          // OpenTUI captures the pressed renderable on the first drag event.
+          // OpenTUI captures the pressed renderable on the first drag event. Until then the
+          // release can land elsewhere, so the board must not wait for it.
           drag = { x: event.x, y: event.y, width: card.width, height: card.height };
-          state.busy = true;
           hover(event);
         },
         onMouseDrag(event) {
@@ -483,6 +484,7 @@ export function board(
           }
           if (!drag) return;
           event.stopPropagation();
+          state.busy = true;
           updateGrid({ id: note.id, ...dragSize(drag, event) });
         },
         onMouseUp(event) {

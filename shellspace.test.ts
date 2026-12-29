@@ -452,6 +452,27 @@ test("drag one note, reflow its neighbor and persist only the final size", () =>
   } finally { await t.dispose() }
 }), 15000)
 
+// Some terminals report no dragging, so the button can be released outside the note.
+for (const path of ["drag", "move", "none"] as const) test(`a corner drag never leaves the board stuck (${path})`, () => isolated(async tmp => {
+  const send = (data:object) => request(data,tmp)
+  send({op:"note",folder:null,body:"First",color:0})
+  const t = await createTestRenderer({width:80,height:24,enableMouseMovement:true})
+  try {
+    const {state} = mount(t.renderer,send)
+    await t.flush()
+    await t.mockMouse.emitMouseEvent("down",50,10)
+    if (path === "drag") await t.mockMouse.emitMouseEvent("drag",60,14)
+    if (path === "move") await t.mockMouse.emitMouseEvent("move",60,14)
+    await t.mockMouse.emitMouseEvent("up",60,14)
+    await t.flush()
+    expect(state.busy).toBe(false)
+    expect(state.notes[0]).toMatchObject(path === "drag" ? {width:36,height:10} : {width:null,height:null})
+    t.mockInput.pressKey("n")
+    await t.flush()
+    expect(t.captureCharFrame()).toContain("Editing note")
+  } finally { await t.dispose() }
+}), 15000)
+
 test("horizontal resize that triggers paging preserves stored height", async () => {
   const t = await createTestRenderer({width:80,height:24,enableMouseMovement:true})
   try {
