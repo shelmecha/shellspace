@@ -1,7 +1,11 @@
-<h1 align="center">Shellspace</h1>
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/banner-dark.png">
+    <img alt="Shellspace: sticky notes that follow your folders" src="docs/banner-light.png" width="100%">
+  </picture>
+</p>
 
-<p align="center"><strong>Sticky notes that follow your folders.</strong><br>
-Pick a project, see what you left there, and open PowerShell in the right directory.</p>
+<p align="center">Pick a project, see what you left there, and open PowerShell in the right directory.</p>
 
 <p align="center">
   <a href="https://github.com/shelmecha/shellspace/releases"><img alt="Latest release" src="https://img.shields.io/github/v/release/shelmecha/shellspace?include_prereleases&amp;label=release"></a>
@@ -18,7 +22,7 @@ Pick a project, see what you left there, and open PowerShell in the right direct
 
 ![Click a Studio sticky, add a time, choose mint, then save with X and return to the folder.](docs/tour.gif)
 
-- **Leave a note in each project folder.** It is there when you come back.
+- **Pin your project folders** and keep sticky notes with each one.
 - **Open PowerShell in the right folder** with one key.
 - **Your notes stay on your PC.** No account needed.
 
