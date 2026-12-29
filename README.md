@@ -52,6 +52,8 @@ Press **F6** on the board to configure **Copy on highlight** and **Paste on righ
 
 ## Run from source
 
+**Before upgrading from beta.1**, close all Shellspace windows and the Herdr drawer and [back up your board](docs/guide.md#upgrade-or-remove-shellspace) using the old version. After the first open in beta.2, use beta.2 for backups and restores. Keep the original snapshot for rollback.
+
 Use Windows x64 with Git and Node.js 26.4 or newer.
 
 ```powershell

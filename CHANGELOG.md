@@ -2,6 +2,8 @@
 
 ## [0.2.0-beta.2] - Unreleased
 
+- Before upgrading, keep a beta.1 backup for rollback. Beta.1 cannot read backups containing the new drawer recovery table.
+- Track each new drawer note separately so retrying a save cannot replace a different note containing the same text.
 - Keep pending changes from the Herdr drawer until the database has committed them. Reopening after an interruption can finish the save without duplicating it.
 - Show web addresses in sticky notes as short underlined names, in the Windows app and the Herdr drawer. Ctrl+click opens a link in the browser. Type `[name](address)` to choose the name. The note keeps the full address.
 - Edit sticky notes in the Herdr drawer. **Notes** lists each note's first line and folder below the pins. Click one to edit it in a card beside the drawer. Add, recolor, pin, drag and delete notes there too.

@@ -107,6 +107,10 @@ Open the app and check a favorite and note. Restore refuses to replace an existi
 
 ## Upgrade or remove Shellspace
 
+**Upgrading from 0.2.0-beta.1** — Keep a snapshot made with beta.1 before opening your board in beta.2. The older app rejects databases and backups containing the new drawer recovery table. Use beta.2 for subsequent backups and restores. To roll back, restore your original snapshot into an empty profile with beta.1. It only contains changes up to the time of that snapshot.
+
+Close older source builds too. If you use Herdr, finish pending saves and update the drawer from the same checkout as the app before reopening it. Avoid running two versions against one profile.
+
 1. Save any open drafts, close the app with **Q** and close the Herdr drawer if you use it. Make a snapshot with `--backup` after any pending changes have saved.
 2. Verify and extract the new ZIP into a fresh folder. Keep the older copy and snapshot until you check the new version.
 3. Run the new executable. It opens the same profile when launched with the same data root. Select a saved favorite and verify its notes before removing the old folder.
