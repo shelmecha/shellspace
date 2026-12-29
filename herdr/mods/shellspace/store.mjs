@@ -37,6 +37,9 @@ const schema = `
     id INTEGER PRIMARY KEY AUTOINCREMENT, path TEXT NOT NULL,
     canonical TEXT UNIQUE NOT NULL, name TEXT NOT NULL
   );
+  CREATE TABLE IF NOT EXISTS closed_drawer_receipts (
+    name TEXT PRIMARY KEY NOT NULL
+  );
 `;
 const added = [
   ["folders", "position", "INTEGER"],
@@ -292,28 +295,32 @@ export function mutateStore(db, data) {
 }
 
 // A drawer that closes leaves its unfinished changes in a `closing-` file, and the next command of either version saves
-// them before its own change. A busy board then only delays them. A file goes away with the change that holds its text.
+// them before its own change. Commit the changes and their receipt together, then remove the file.
+// An interruption before commit leaves the file ready to retry. After commit, the receipt prevents replay.
 export const closedText = /^closing-[\w-]+\.json$/;
 /** @param {any} db @param {string} folder */
 function saveClosed(db, folder) {
   for (const name of readdirSync(folder)) {
     if (!closedText.test(name)) continue;
     const file = join(folder, name);
-    let text;
     try {
       transaction(db, "IMMEDIATE", () => {
-        text = readFileSync(file, "utf8");
-        for (const action of JSON.parse(text)) {
+        if (q(db, "SELECT 1 FROM closed_drawer_receipts WHERE name=?").get(name)) return;
+        for (const action of JSON.parse(readFileSync(file, "utf8"))) {
           try { mutateStore(db, { ...action, keep: true }); } catch (error) {
             // Nobody can answer any more, so a change to something that is gone is dropped. Note text never is.
             if (action.op === "note-add" || action.op === "note-edit") throw error;
           }
         }
-        rmSync(file);
+        q(db, "INSERT INTO closed_drawer_receipts(name) VALUES(?)").run(name);
       });
-    } catch {
-      if (text !== undefined && !existsSync(file)) writeFileSync(file, text);
-    }
+      rmSync(file, { force: true });
+    } catch { /* Retry on the next board command. */ }
+  }
+  for (const { name } of q(db, "SELECT name FROM closed_drawer_receipts").all()) {
+    if (existsSync(join(folder, name))) continue;
+    try { q(db, "DELETE FROM closed_drawer_receipts WHERE name=?").run(name); }
+    catch { /* A busy board can clean up the receipt later. */ }
   }
 }
 

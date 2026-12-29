@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpath
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { databasePath, readBoard, request } from "./backend"
-import { boardAction, folderColors } from "./herdr/mods/shellspace/store.mjs"
+import { boardAction, folderColors, runStore } from "./herdr/mods/shellspace/store.mjs"
 import { pinColors } from "./herdr/mods/shellspace/pins.js"
 import { copyBoard } from "./recovery"
 
@@ -297,6 +297,34 @@ test("a closing drawer hands over its changes in one command, also while the boa
   expect(load().notes.map(({ body, color }) => [body, color])).toEqual([["second", 0], ["second", 2], ["new, longer", 2]])
   expect(() => boardAction(`{"op":"closed"}`, root)).toThrow("Invalid board action.")
 }, 20000)
+
+test.each([false, true])("closed drawer replay survives an interruption around COMMIT (committed: %p)", (committed) => {
+  load()
+  const home = dirname(databasePath(root))
+  const name = "closing-interrupted.json"
+  const pending = join(home, name)
+  writeFileSync(pending, JSON.stringify([{op:"note-add",folder:null,body:"close-time draft",color:0}]))
+  const db = new Database(databasePath(root))
+  try {
+    let interrupt = true
+    const interrupted = {
+      query: db.query.bind(db),
+      exec(sql: string) {
+        if (interrupt && sql === "COMMIT") {
+          interrupt = false
+          if (committed) db.exec(sql)
+          throw new Error("Interrupted around journal commit")
+        }
+        return db.exec(sql)
+      },
+    }
+    expect(runStore(interrupted, home, null).notes.map(note => note.body)).toEqual(committed ? ["close-time draft"] : [])
+    expect(existsSync(pending)).toBeTrue()
+    expect(runStore(db, home, null).notes.map(note => note.body)).toEqual(["close-time draft"])
+    expect(existsSync(pending)).toBeFalse()
+    expect(db.query("SELECT name FROM closed_drawer_receipts").all()).toEqual([])
+  } finally { db.close() }
+})
 
 test("notes keep one order: new on top, the newest pin first, and an unpinned note returns to its place", () => {
   const [a, b, c] = ["a", "b", "c"].map(body => add(body))
