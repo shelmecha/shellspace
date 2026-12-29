@@ -208,6 +208,13 @@ export function board(
     return text;
   }
 
+  /** The key stands out from the action after it. */
+  function hint(parent: BoxRenderable, title: string, x: number, y: number, key = palette.text, fg = palette.muted) {
+    const keyWidth = title.indexOf(" ");
+    label(parent, title.slice(0, keyWidth), x, y, keyWidth, key, { bold: true });
+    label(parent, title.slice(keyWidth + 1), x + keyWidth + 1, y, title.length - keyWidth - 1, fg);
+  }
+
   function click(action: string, id?: number) {
     return (event: MouseEvent) => {
       if (event.button !== 0) return;
@@ -232,10 +239,7 @@ export function board(
     if (primary || !title.includes(" ")) {
       label(control, title, padding, 0, title.length, fg);
     } else {
-      const keyWidth = title.indexOf(" ");
-      label(control, title.slice(0, keyWidth), 0, 0, keyWidth,
-        enabled ? palette.text : "#969696", { bold: true });
-      label(control, title.slice(keyWidth + 1), keyWidth + 1, 0, title.length - keyWidth - 1, fg);
+      hint(control, title, 0, 0, enabled ? palette.text : "#969696", fg);
     }
     root.add(control);
     return w;
@@ -265,7 +269,8 @@ export function board(
   const hasNote = state.notes.some(({ id }) => id === state.noteId);
   const folderFocus = state.focus === "folders";
   const enter = folderFocus ? folder && "Enter Launch" : hasNote && "Enter Edit note";
-  const navigation = "Tab Switch pane  Arrows Move" + (width < 100 ? "" : "  Shift+Arrows Reorder");
+  // Words, because small key symbols are hard to read or missing in many fonts.
+  const navigation = ["Tab Switch pane", "Arrows Move", ...(width < 80 ? [] : ["Shift+Arrows Reorder"])];
   const actionWidth = "Enter Edit note".length;
   const actionX = width - actionWidth - 1;
   if (inline) {
@@ -277,8 +282,12 @@ export function board(
       editing.fg = message ? palette.feedback : palette.muted;
     };
   } else {
-    label(root, navigation, actionX - navigation.length - 2, 0, navigation.length, palette.muted);
-    if (enter) label(root, enter, actionX, 0, actionWidth, palette.muted);
+    let x = actionX - navigation.join("  ").length - 2;
+    for (const title of navigation) {
+      hint(root, title, x, 0);
+      x += title.length + 2;
+    }
+    if (enter) hint(root, enter, actionX, 0);
   }
   rule(1, 1, width - 2, 1);
   rule(split, 2, 1, bodyEnd - 2);

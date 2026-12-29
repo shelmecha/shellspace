@@ -61,8 +61,14 @@ for (const [width, height] of [...sizes, [78, 24]] as const) {
       expect(actions.splice(0)).toEqual(["f", "f"]);
       expect(lines.join("\n")).toContain("No favorites yet");
       expect(lines.join("\n")).toContain("F to add a folder");
-      const navigationX = lines[0].indexOf("Tab Switch pane");
+      const navigation = "Tab Switch pane  Arrows Move" + (width < 80 ? "" : "  Shift+Arrows Reorder");
+      const navigationX = lines[0].indexOf(navigation);
+      expect(lines[0]).toStartWith(" Shellspace ");
       expect(navigationX).toBeGreaterThan(0);
+      // The key is brighter than its action.
+      const header = t.captureSpans().lines[0];
+      expect(cellAt(header, navigationX).attributes & TextAttributes.BOLD).toBeTruthy();
+      expect(cellAt(header, navigationX).fg.toInts()).not.toEqual(cellAt(header, navigationX + 4).fg.toInts());
       expect(lines[0]).not.toContain("Enter Launch");
       expect(lines[height - 1]).toContain("P Pin");
       const launchRow = lines.findIndex(line => line.includes("O Launch PowerShell"));
@@ -75,7 +81,7 @@ for (const [width, height] of [...sizes, [78, 24]] as const) {
       state.folderId = 1;
       lines = await draw();
       expect(lines[0]).toContain("Enter Launch");
-      expect(lines[0].indexOf("Tab Switch pane")).toBe(navigationX);
+      expect(lines[0].indexOf(navigation)).toBe(navigationX);
       await t.mockMouse.click(launchX, launchRow);
       expect(actions).toEqual(["o"]);
 

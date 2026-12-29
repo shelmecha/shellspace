@@ -444,7 +444,12 @@ export function form(
     if (shrink) button(actions, "Shrink", { width: 9 }, () => shrink(readDraft()), undefined, "quiet");
     actions.add(new BoxRenderable(ctx, { flexGrow: 1 }));
   } else {
-    text(actions, "Tab to move", { fg: muted, flexGrow: 1 });
+    const hint = new BoxRenderable(ctx, {
+      flexDirection: "row", height: 1, gap: 1, flexGrow: 1, flexShrink: 1, minWidth: 0, overflow: "hidden",
+    });
+    actions.add(hint);
+    text(hint, "Tab", { attributes: TextAttributes.BOLD });
+    text(hint, "to move", { fg: muted });
   }
   button(actions, "Cancel Esc", { width: 14 }, cancel, undefined, isNote ? "quiet" : undefined);
   const removing = data.kind === "confirm";
