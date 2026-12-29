@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.2.0-beta.2] - Unreleased
+## [0.2.0-beta.2] - 2026-12-29
 
 - Find project notes after reopening Shellspace. A dot marks favorites with notes. Press **J** to skip empty folders, or click **Next favorite with notes** on an empty board.
 
