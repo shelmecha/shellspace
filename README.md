@@ -119,7 +119,7 @@ If a second save conflicts with a change in another window, the editor keeps the
 
 ## Feedback
 
-Use [GitHub Issues](https://github.com/shelmecha/shellspace/issues/new/choose) for bugs or feature requests. Include the Shellspace version and simple steps using sample paths and notes. Issues are public. Remove personal information from text and screenshots and keep database files private. See [reporting a problem](docs/guide.md#verify-or-report-a-problem).
+Use [GitHub Issues](https://github.com/shelmecha/shellspace/issues/new/choose) for bugs or feature requests. Include the Shellspace version and simple steps using sample paths and notes. Issues are public. Remove personal information from text and screenshots and keep database files private. Report security problems [privately](SECURITY.md). See [reporting a problem](docs/guide.md#verify-or-report-a-problem).
 
 <details>
 <summary><strong>Build a portable ZIP or run the tests</strong></summary>
