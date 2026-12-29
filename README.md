@@ -123,6 +123,22 @@ The Windows app and the Herdr drawer share the same notes. The browser demo keep
 
 </details>
 
+<details>
+<summary><strong>Terminals that work</strong></summary>
+
+| Terminal | Write and save | Mouse |
+| --- | --- | --- |
+| VS Code terminal | Yes | Click and resize |
+| WezTerm | Yes | Click and resize |
+| Alacritty | Yes | Click and resize |
+| Git Bash window (mintty) | Yes | Click and resize |
+| Command Prompt window | Yes | Click. Resizing was not checked. |
+| Windows Terminal | Yes | Not checked by this test |
+
+Checked on Windows 11 on 30 December 2026 with a build of the next version. Using another one? [Tell us how it went](https://github.com/shelmecha/shellspace/issues/new/choose).
+
+</details>
+
 ## Herdr Desktop
 
 Shellspace opens from the **+** beside **Spaces**.
