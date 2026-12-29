@@ -342,14 +342,19 @@ export default class Shellspace extends View {
     const root = this.dataRoot();
     const prefix = root ? ["--data-root", root] : [];
     let result, payload;
+    // A binary left in dist by an earlier build may not understand draft revisions.
+    // A plain board read can detect its capabilities before sending it a mutation.
+    if (action === "board" && args.length && !this.drawerSaveVersion) this.useBridge = true;
     if (!this.useBridge) {
       try { result = await exec(dir + "Shellspace.exe", [...prefix, actionFlags[action], ...args]); }
       catch { this.useBridge = true; }
       if (result) {
         try { payload = JSON.parse(result.stdout); }
         catch { if (action === "board") this.useBridge = true; }
+        if (action === "board" && payload?.ok) this.drawerSaveVersion = payload.drawerSaveVersion;
         // An older app does the change but does not know the colors and the order. The bridge can repeat it safely.
-        if (payload?.pins?.some(pin => pin.color === undefined)) {
+        if ((action === "board" && payload?.ok && !this.drawerSaveVersion) ||
+          payload?.pins?.some(pin => pin.color === undefined)) {
           this.useBridge = true;
           payload = undefined;
         }
@@ -1099,12 +1104,14 @@ export default class Shellspace extends View {
     }
   }
 
-  // A second try can come after a first one that did save the note. `after` and the text of the first try find that note.
+  // Retries and a close-time edit belong to this draft even when another note has identical text.
   newNoteAction(edit, body) {
     const { folder, color } = this.currentNote();
-    const { after, was } = edit.tried ?? { after: Math.max(0, ...this.notes.map(note => note.id)), was: body };
-    edit.tried = { after, was: body };
-    return { op: "note-add", folder, body, color, keep: true, after, was };
+    edit.draft ??= Date.now() + "-" + Math.random().toString(36).slice(2) + "-" + Math.random().toString(36).slice(2);
+    const was = edit.tried?.body ?? body;
+    const revision = (edit.tried?.revision ?? 0) + 1;
+    edit.tried = { body, revision };
+    return { op: "note-add", folder, body, color, keep: true, draft: edit.draft, revision, was };
   }
 
   noteSaveAction() {

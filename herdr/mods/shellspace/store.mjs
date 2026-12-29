@@ -46,6 +46,8 @@ const added = [
   ["folders", "color", "TEXT"],
   ["notes", "pinned", "INTEGER NOT NULL DEFAULT 0"],
   ["notes", "position", "INTEGER"],
+  ["notes", "drawer_draft", "TEXT"],
+  ["notes", "drawer_revision", "INTEGER"],
   ["pinned_files", "position", "INTEGER"],
 ];
 
@@ -226,20 +228,39 @@ const actions = {
     }
   },
   // With `keep`, a note whose folder is gone becomes a Global note, as the folder's other notes did.
-  // With `after`, a repeated save finds the note it already made: a newer one with this text, or with `was`.
-  "note-add": (db, { folder, body, color, keep, after, was = body }) => {
+  // A newer revision of a drawer draft can reach the store before its earlier attempt.
+  "note-add": (db, { folder, body, color, keep, draft, revision, after, was = body }) => {
     checkBody(body);
     checkPaper(color);
-    const made = after === undefined ? null : q(db, "SELECT id FROM notes WHERE id>? AND body IN (?,?)").get(after, was, body);
-    if (made) {
-      q(db, "UPDATE notes SET body=?,color=? WHERE id=?").run(body, color, made.id);
-      return { saved: Number(made.id) };
+    if (draft !== undefined) {
+      if (typeof draft !== "string" || !/^[\w-]{1,100}$/.test(draft) || !Number.isSafeInteger(revision) || revision < 1)
+        throw new Error("Invalid drawer draft.");
+      const made = q(db, "SELECT id,body,drawer_revision FROM notes WHERE drawer_draft=?").get(draft);
+      if (made) {
+        if (revision <= made.drawer_revision) return { saved: Number(made.id) };
+        if ([was, body].includes(made.body)) {
+          q(db, "UPDATE notes SET body=?,color=?,drawer_revision=? WHERE id=?").run(body, color, revision, made.id);
+          return { saved: Number(made.id) };
+        }
+        if (!keep) throw new ConflictError(changed);
+        // Keep the other window's text. Future retries find the Global copy.
+        folder = null;
+        q(db, "UPDATE notes SET drawer_draft=NULL,drawer_revision=NULL WHERE id=?").run(made.id);
+      }
+    } else if (after !== undefined) {
+      // A journal written by an older drawer may still use text and an ID as its retry key.
+      const made = q(db, "SELECT id FROM notes WHERE drawer_draft IS NULL AND id>? AND body IN (?,?)").get(after, was, body);
+      if (made) {
+        q(db, "UPDATE notes SET body=?,color=? WHERE id=?").run(body, color, made.id);
+        return { saved: Number(made.id) };
+      }
     }
     try { checkFolder(db, folder); } catch (error) {
       if (!keep) throw error;
       folder = null;
     }
-    return { saved: Number(q(db, "INSERT INTO notes(folder_id,body,color) VALUES(?,?,?)").run(folder, body, color).lastInsertRowid) };
+    return { saved: Number(q(db, "INSERT INTO notes(folder_id,body,color,drawer_draft,drawer_revision) VALUES(?,?,?,?,?)")
+      .run(folder, body, color, draft ?? null, draft === undefined ? null : revision).lastInsertRowid) };
   },
   // `was` is the text the edit started from, so a pin, color, move or resize elsewhere does not block it.
   // With `keep`, a conflict saves the text as a new Global note: the drawer is already gone and cannot ask.
@@ -375,7 +396,7 @@ export function boardAction(input, root) {
 // `folder` tells the drawer where to write its text files.
 /** @param {ReturnType<typeof runStore>} board @param {string} [root] */
 export const boardPayload = ({ pins, notes, saved }, root) => ({
-  folder: dirname(databasePath(root)), pins, saved, notes: notes.map(({ id, body, color, folder_id, pinned }) => ({ id, body, color, folder: folder_id, pinned: pinned > 0 })),
+  drawerSaveVersion: 1, folder: dirname(databasePath(root)), pins, saved, notes: notes.map(({ id, body, color, folder_id, pinned }) => ({ id, body, color, folder: folder_id, pinned: pinned > 0 })),
 });
 
 /** @param {unknown} error */

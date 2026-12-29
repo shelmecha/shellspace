@@ -298,6 +298,28 @@ test("a closing drawer hands over its changes in one command, also while the boa
   expect(() => boardAction(`{"op":"closed"}`, root)).toThrow("Invalid board action.")
 }, 20000)
 
+test("drawer draft revisions do not overwrite same-text notes or lose newer drafts", () => {
+  const other = add("identical")
+  const draft = {op:"note-add", folder:null, color:1, keep:true, draft:"drawer-a", was:"identical"}
+  const first = {...draft, revision:1, body:"identical"}
+  const latest = {...draft, revision:2, body:"typed during save"}
+  const id = send(latest).saved!
+  expect(send(first).saved).toBe(id)
+  expect(load().notes.map(({id, body}) => [id, body])).toEqual([
+    [id, "typed during save"], [other, "identical"],
+  ])
+
+  send({op:"note-edit", id, was:latest.body, body:"changed in the terminal"})
+  const conflict = {...draft, revision:3, was:latest.body, body:"more text in the drawer"}
+  const copy = send(conflict).saved!
+  expect(copy).not.toBe(id)
+  expect(send(conflict).saved).toBe(copy)
+  expect(send(latest).saved).toBe(copy)
+  expect(load().notes.map(({id, body}) => [id, body])).toEqual([
+    [copy, "more text in the drawer"], [id, "changed in the terminal"], [other, "identical"],
+  ])
+})
+
 test.each([false, true])("closed drawer replay survives an interruption around COMMIT (committed: %p)", (committed) => {
   load()
   const home = dirname(databasePath(root))
