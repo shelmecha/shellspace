@@ -4,6 +4,8 @@
 
 - Shellspace is now open source under the [MIT license](https://github.com/shelmecha/shellspace/blob/main/LICENSE). You can use, change and share it. The ZIP includes `LICENSE.txt` in place of the beta terms.
 - Choose a folder's color in the Windows app when you add or edit a favorite. The Herdr drawer shows the same color.
+- Choose what a new Herdr space starts with. Click the circled plus beside a folder in the Herdr drawer, then **Terminal**, **Claude Code** or **Codex**. The pin icon there chooses which installed AI apps show.
+- Open a folder in Herdr without pinning it. Choose **+ Pin → Open folder…**, or type a path and click the circled plus.
 - Highlight the keys in the Windows app's top row, like the ones in the bottom row. The reorder hint now shows from 80 columns.
 - Fix the board getting stuck when a terminal does not report dragging and you let go of a note's corner outside the note.
 - Fix building the Explorer menu on PCs where Windows does not run programs from the current folder by name.

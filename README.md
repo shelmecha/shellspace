@@ -173,7 +173,9 @@ You need Windows, [Herdr Desktop](https://herdr.dev), Git and Node.js 22.5 or ne
 <summary><strong>Pin folders and files</strong></summary>
 
 - **Pin something:** choose **+ Pin**, then browse or choose **Type a path…**.
-- **Start a Herdr space in a folder:** click its **circled plus**.
+- **Start a Herdr space in a folder:** click its **circled plus**, then **Terminal**, **Claude Code** or **Codex**.
+- **Choose your AI apps:** click the **pin** icon beside them. It lists the ones installed on your PC.
+- **Open a folder without pinning it:** choose **+ Pin → Open folder…**.
 - **Start a blank space:** choose **New space** at the top.
 - **Reorder:** drag a row.
 - **Change the color or name:** click the folder's icon or its name.

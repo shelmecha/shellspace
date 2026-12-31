@@ -12,6 +12,9 @@ const calls = []
 let mounted = {}
 let live = false
 let exec = null
+let saved = {}
+let knownAgents = async () => []
+let pickFolder = async () => null
 const writeTextFile = mock(async (path, text) => writeFileSync(path, text, { flag: "wx" }))
 const run = mock((...args) => { calls.push(["run", ...args]) })
 const closeOverlay = mock((id) => { calls.push(["close", id]) })
@@ -55,26 +58,153 @@ mock.module("gpui-base", () => ({
   Textarea: { new: element }, TextareaState: { new: textState },
 }))
 mock.module("herdr", () => ({
-  run, appHome: () => "app", checking: () => !live, closeOverlay, exec: (...args) => exec(...args), home: () => "C:\\Users\\me",
-  layout: () => null, layoutOptions: () => ({}), panes: () => [], pickFiles: null, pickFolder: null, props: () => mounted,
-  setShared: null, settings: () => ({}), shared: () => null, spaces: () => [], theme: () => ({ background: "#101010" }),
+  run, appHome: () => "app", checking: () => !live, closeOverlay, exec: (...args) => exec(...args), home: () => "C:\\Users\\me", knownAgents: () => knownAgents(),
+  layout: () => null, layoutOptions: () => ({}), panes: () => [], pickFiles: null, pickFolder: () => pickFolder(), props: () => mounted,
+  setShared: (key, value) => { saved[key] = value }, settings: () => ({}), shared: (key) => saved[key] ?? null, spaces: () => [], theme: () => ({ background: "#101010" }),
   watchFolder: () => { throw new Error("Not watched here") }, window: () => null, writeTextFile,
 }))
 const { default: Shellspace } = await import("./mods/shellspace/main.js")
 
-test("only available folder pins open a local space using the exact path, even with an alias", () => {
-  const view = new Shellspace()
+describe("starting a space in a folder", () => {
   const pin = { id: 1, kind: "folder", name: "Design", path: "D:\\Studio & Design", exists: true }
-  view.row(pin, {})
-  view.row({ ...pin, id: 2, exists: false }, {})
-  view.row({ ...pin, kind: "file", path: "D:\\notes.txt" }, {})
+  const found = (key, installed = true) => ({ key, name: key, icon: `icons/${key}.svg`, tint: true, installed, run: ["start", key] })
+  let view, jobs, cx
+  const settle = async () => { while (jobs.length) await jobs.shift() }
+  const draw = (row = pin) => { clicks.clear(); view.row(row, {}) }
+  const click = (id) => { expect(clicks.get(id)).toBeFunction(); clicks.get(id)(null, cx) }
+  const open = async () => {
+    draw()
+    click("pin-new-space-folder:1")
+    await settle()
+    view.startOpenedAt = 0
+    draw()
+  }
+  const offered = () => [...clicks.keys()].filter(id => /^pin-start-.+-folder:1$/.test(id)).map(id => id.slice(10, -9))
 
-  expect(clicks.get("pin-new-space-folder:2")).toBeNull()
-  expect(clicks.has("pin-new-space-file:1")).toBe(false)
-  expect(run).not.toHaveBeenCalled()
-  clicks.get("pin-new-space-folder:1")()
-  expect(run).toHaveBeenCalledTimes(1)
-  expect(run).toHaveBeenCalledWith("space.new", { folder: pin.path, machine: "" })
+  beforeEach(() => {
+    live = true
+    saved = {}
+    jobs = []
+    run.mockClear()
+    view = new Shellspace()
+    cx = { notify() {}, stop_propagation() {}, spawn: (job) => { jobs.push(job(cx)) } }
+    knownAgents = async () => [found("gemini"), found("codex"), found("claude"), found("pi", false)]
+  })
+  afterEach(() => { live = false; saved = {} })
+
+  test("only available folders offer it", () => {
+    draw({ ...pin, exists: false })
+    expect(clicks.get("pin-new-space-folder:1")).toBeNull()
+    draw({ ...pin, kind: "file" })
+    expect(clicks.has("pin-new-space-file:1")).toBe(false)
+  })
+
+  test("the plus trades the row's buttons for Terminal, Claude Code, Codex and the chooser", async () => {
+    await open()
+    expect(run).not.toHaveBeenCalled()
+    expect(offered()).toEqual(["terminal", "claude", "codex", "choose"])
+    expect(clicks.has("pin-copy-folder:1")).toBe(false)
+    click("pin-start-terminal-folder:1")
+    expect(run.mock.calls).toEqual([["space.new", { folder: pin.path, machine: "" }]])
+    draw()
+    expect(clicks.has("pin-copy-folder:1")).toBe(true)
+  })
+
+  test("an AI app starts in the exact folder with Herdr's own command", async () => {
+    await open()
+    click("pin-start-codex-folder:1")
+    expect(run.mock.calls).toEqual([["space.new", { folder: pin.path, machine: "", argv: ["start", "codex"] }]])
+  })
+
+  test("a double-click on the plus starts nothing", () => {
+    draw()
+    click("pin-new-space-folder:1")
+    draw()
+    click("pin-start-terminal-folder:1")
+    expect(run).not.toHaveBeenCalled()
+    expect(view.startKey).toBe("folder:1")
+  })
+
+  test("chosen apps are remembered, and an app that is gone is left out", async () => {
+    await open()
+    click("pin-start-choose-folder:1")
+    draw()
+    expect(clicks.has("pin-starter-pi-folder:1")).toBe(false)
+    click("pin-starter-gemini-folder:1")
+    click("pin-starter-claude-folder:1")
+    draw()
+    expect(offered()).toEqual(["terminal", "codex", "gemini", "choose"])
+    expect(saved["shellspace.starters"]).toEqual(["codex", "gemini"])
+
+    knownAgents = async () => [found("gemini")]
+    view = new Shellspace()
+    await open()
+    expect(offered()).toEqual(["terminal", "gemini", "choose"])
+    saved["shellspace.starters"] = []
+    draw()
+    expect(offered()).toEqual(["terminal", "choose"])
+  })
+
+  test("Terminal works while Herdr looks for apps and when it cannot", async () => {
+    knownAgents = async () => { throw new Error("No shell") }
+    draw()
+    click("pin-new-space-folder:1")
+    draw()
+    expect(offered()).toEqual(["terminal", "claude", "codex", "choose"])
+    expect(clicks.get("pin-start-claude-folder:1")).toBeNull()
+    await settle()
+    view.startOpenedAt = 0
+    draw()
+    expect(offered()).toEqual(["terminal", "choose"])
+    click("pin-start-terminal-folder:1")
+    expect(run).toHaveBeenCalledTimes(1)
+  })
+
+  test("a folder can be opened without pinning it, from the picker or a typed path", async () => {
+    view.mutate = () => { throw new Error("This must not change the pins") }
+    pickFolder = async () => "D:\\Client work\\Harbor"
+    view.pickAndOpen(cx)
+    await settle()
+    expect(view.loose).toMatchObject({ name: "Harbor", path: "D:\\Client work\\Harbor", hint: "Client work" })
+    view.accept({ pins: [] })
+    view.startOpenedAt = 0
+    clicks.clear()
+    view.looseRow(view.loose, {})
+    click("pin-start-claude-loose")
+    expect(run.mock.calls).toEqual([["space.new", { folder: "D:\\Client work\\Harbor", machine: "", argv: ["start", "claude"] }]])
+    expect(view.loose).toBeNull()
+
+    const looked = []
+    exec = async (_exe, args, { cwd }) => {
+      looked.push([args.join(" "), cwd])
+      if (cwd.endsWith("gone")) throw new Error("No such folder")
+      return { code: 0 }
+    }
+    let text = "~/Desk & 100%"
+    view.pathInput = { value: () => text, set_value() {}, focus() {}, blur() {} }
+    Object.assign(view, { pathOpen: true, pathSession: 1 })
+    view.openTyped(cx)
+    await settle()
+    expect(looked).toEqual([["/d /c exit 0", "C:\\Users\\me\\Desk & 100%"]])
+    expect([view.pathOpen, view.loose.path]).toEqual([false, "C:\\Users\\me\\Desk & 100%"])
+
+    view.closeStart(cx)
+    text = "D:\\gone"
+    Object.assign(view, { pathOpen: true, pathSession: 1 })
+    view.openTyped(cx)
+    await settle()
+    expect([view.pathOpen, view.loose, view.actionError]).toEqual([true, null, "No folder found at that path. Check the spelling."])
+    pickFolder = async () => null
+  })
+
+  test("Esc closes the chooser, then the choices, before the drawer", async () => {
+    await open()
+    click("pin-start-choose-folder:1")
+    const esc = () => view.startEscape({ key: "escape" }, cx)
+    expect([esc(), view.startersOpen, view.startKey]).toEqual([true, false, "folder:1"])
+    expect([esc(), view.startKey]).toEqual([true, null])
+    expect(esc()).toBe(false)
+  })
 })
 
 test("the card gets narrower before it covers the drawer, and always stays on the screen", () => {

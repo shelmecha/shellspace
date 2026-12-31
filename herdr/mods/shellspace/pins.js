@@ -14,6 +14,18 @@ function pin(value) {
   return { id, key, name, path, exists, kind, noteCount, color };
 }
 
+/** What the circled plus offers beside Terminal until someone chooses. Herdr's own keys, names and icons. */
+export const defaultStarters = [
+  { key: "claude", name: "Claude Code", icon: "icons/claude.svg", tint: false, run: null },
+  { key: "codex", name: "Codex", icon: "icons/codex.svg", tint: false, run: null },
+];
+
+/** Agent keys in the order they were chosen. An empty list is a choice too: only Terminal. */
+export function readStarters(value) {
+  if (!Array.isArray(value)) return defaultStarters.map(agent => agent.key);
+  return [...new Set(value.filter(key => typeof key === "string" && key))];
+}
+
 export function pinKey(row) {
   if (typeof row?.key === "string" && row.key) return row.key;
   if (Number.isSafeInteger(row?.id) && row.id >= 1) {
@@ -188,4 +200,15 @@ export function reorderNotes(notes, id, anchor) {
 export function typedPath(text) {
   const path = text.trim().replace(/^(["'])(.*)\1$/, "$2").trim();
   return /^([a-z]:[\\/]|[\\/]{2}[^\\/]+[\\/]+[^\\/]|~([\\/]|$))/i.test(path) ? path : null;
+}
+
+/** A typed path with `~` written out. */
+export function fullPath(path, homeDir) {
+  return windows(path).replace(/^~(?=\\|$)/, () => windows(homeDir).replace(/\\+$/, ""));
+}
+
+/** A row for a folder that is not pinned. */
+export function looseFolder(path, homeDir = "") {
+  const name = splitWindowsPath(path).parts.at(-1) ?? path;
+  return computePinRows([{ name, path, kind: "folder", exists: true }], homeDir)[0];
 }

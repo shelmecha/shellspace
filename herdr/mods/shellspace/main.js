@@ -1,14 +1,14 @@
 import { View, div, image, svg } from "gpui-kit";
 import { h_flex, v_flex, Input, InputState, Popover, Textarea, TextareaState } from "gpui-base";
 import {
-  appHome, checking, closeOverlay, exec, home, layout, layoutOptions, panes,
+  appHome, checking, closeOverlay, exec, home, knownAgents, layout, layoutOptions, panes,
   pickFiles, pickFolder, props, run, setShared, settings, shared, spaces, theme, watchFolder, window, writeTextFile,
 } from "herdr";
 import { herdrRadius } from "./corners.js";
 import { linksToFold, noteLinks, shortNote } from "./links.js";
 import {
-  computePinRows, importLook, isFolderPinned, noteFirstLine, parsePinsCache, pinColors, pinKey,
-  reorderNotes, resolveActiveSpaceFolder, serializePinsCache, tradeRows, typedPath,
+  computePinRows, defaultStarters, fullPath, importLook, looseFolder, isFolderPinned, noteFirstLine, parsePinsCache, pinColors, pinKey,
+  readStarters, reorderNotes, resolveActiveSpaceFolder, serializePinsCache, tradeRows, typedPath,
 } from "./pins.js";
 
 // Space around the drawer card, so its corners and shadow show.
@@ -16,6 +16,12 @@ const inset = 8;
 const cacheKey = "shellspace.pins.v1";
 // Shared, because localStorage is separate for every drawer that opens.
 const lookStoreKey = "shellspace.look";
+// The AI apps shown beside Terminal, and the last list Herdr gave, so their icons are there at once.
+const startersKey = "shellspace.starters";
+const agentsKey = "shellspace.agents";
+// The one folder that is open for a new space without a pin.
+const looseKey = "loose";
+const pathHelp = "Type the full path, such as C:\\folder or ~\\Documents.";
 const icon = (name) => svg("mods/shellspace/" + name + ".svg");
 const ink = "#211d22";
 const linkInk = "#1d4f9e";
@@ -156,6 +162,13 @@ export default class Shellspace extends View {
   pathSession = 0;
   pathInput = null;
   confirmUnpinKey = null;
+  startKey = null;
+  startOpenedAt = 0;
+  startersOpen = false;
+  startersClosedAt = 0;
+  loose = null;
+  agents = null;
+  agentsFailed = false;
 
   init(_props, cx) {
     if (props()?.part === "top") return;
@@ -204,6 +217,123 @@ export default class Shellspace extends View {
     this.pinMenuOpen = false;
     this.colorKey = key;
     cx.notify();
+  }
+
+  /** Trades the row's buttons for what a new space can start with. */
+  openStart(row, cx) {
+    if (this.renamingKey) this.cancelRename(cx);
+    this.contextMenuKey = null;
+    this.colorKey = null;
+    this.confirmUnpinKey = null;
+    this.pinMenuOpen = false;
+    this.clearStart();
+    this.startKey = pinKey(row);
+    this.startOpenedAt = Date.now();
+    if (this.startKey === looseKey) this.loose = row;
+    this.agents ??= shared(agentsKey) ?? null;
+    this.loadAgents(cx);
+    cx.notify();
+  }
+
+  clearStart() {
+    this.startKey = this.loose = null;
+    this.startersOpen = false;
+  }
+
+  closeStart(cx) {
+    this.clearStart();
+    cx.notify();
+  }
+
+  pickAndOpen(cx) {
+    this.pinMenuOpen = false;
+    cx.notify();
+    if (checking() || this.picking) return;
+    this.picking = true;
+    this.actionError = "";
+    cx.spawn(async (cx) => {
+      try {
+        const folder = await pickFolder({ prompt: "Open Folder" });
+        if (folder) this.openStart({ ...looseFolder(folder, home()), key: looseKey }, cx);
+      } catch (e) {
+        this.actionError = e instanceof Error ? e.message : String(e);
+      } finally {
+        this.picking = false;
+        cx.notify();
+      }
+    });
+  }
+
+  openTyped(cx) {
+    const session = this.pathSession;
+    if (checking() || !this.pathOpen || this.pathSaving === session || !this.pathInput?.value().trim()) return;
+    const typed = typedPath(this.pathInput.value());
+    if (!typed) {
+      this.actionError = pathHelp;
+      cx.notify();
+      return;
+    }
+    const folder = fullPath(typed, home());
+    this.pathSaving = session;
+    this.actionError = "";
+    cx.notify();
+    cx.spawn(async (cx) => {
+      let found = false;
+      // Windows starts nothing in a folder that is not there, and the path is never part of a command.
+      try { found = (await exec("cmd.exe", ["/d", "/c", "exit 0"], { cwd: folder })).code === 0; } catch { /* Reported below. */ }
+      if (this.pathSaving === session) this.pathSaving = 0;
+      if (this.pathOpen && this.pathSession === session) {
+        if (found) {
+          this.closePath(cx);
+          this.openStart({ ...looseFolder(folder, home()), key: looseKey }, cx);
+        } else this.actionError = "No folder found at that path. Check the spelling.";
+      }
+      cx.notify();
+    });
+  }
+
+  // Herdr itself looks at most once a minute.
+  loadAgents(cx) {
+    if (checking()) return;
+    cx.spawn(async (cx) => {
+      try {
+        const agents = (await knownAgents()).filter(agent => agent.installed)
+          .map(({ key, name, icon, tint, run }) => ({ key, name, icon, tint, run }));
+        this.agentsFailed = false;
+        this.agents = agents;
+        if (JSON.stringify(agents) !== JSON.stringify(shared(agentsKey))) setShared(agentsKey, agents);
+      } catch { this.agentsFailed = true; }
+      cx.notify();
+    });
+  }
+
+  startSpace(row, agent, cx) {
+    // The second press of a double-click on the plus lands on whatever took its place.
+    if (Date.now() - this.startOpenedAt < 300) return;
+    this.closeStart(cx);
+    run("space.new", { folder: row.path, machine: "", ...(agent ? { argv: agent.run } : {}) });
+  }
+
+  closeStarters() {
+    if (this.startersOpen) this.startersClosedAt = Date.now();
+    this.startersOpen = false;
+  }
+
+  toggleStarter(key, cx) {
+    const starters = readStarters(shared(startersKey));
+    setShared(startersKey, starters.includes(key) ? starters.filter(item => item !== key) : [...starters, key]);
+    cx.notify();
+  }
+
+  /** The first Esc puts the row's own buttons back. */
+  startEscape(event, cx) {
+    if (!this.startKey || (event.key !== "escape" && event.keystroke !== "escape")) return false;
+    cx.stop_propagation();
+    if (this.startersOpen) {
+      this.startersOpen = false;
+      cx.notify();
+    } else this.closeStart(cx);
+    return true;
   }
 
   setColor(row, color, cx) {
@@ -417,6 +547,7 @@ export default class Shellspace extends View {
     if (this.colorKey && !liveKeys.has(this.colorKey)) this.colorKey = null;
     if (this.contextMenuKey && !liveKeys.has(this.contextMenuKey)) this.contextMenuKey = null;
     if (this.confirmUnpinKey && !liveKeys.has(this.confirmUnpinKey)) this.confirmUnpinKey = null;
+    if (this.startKey && !this.loose && !liveKeys.has(this.startKey)) this.clearStart();
     if (this.renamingKey && !liveKeys.has(this.renamingKey)) {
       this.renamingKey = null;
       this.renamingOriginal = "";
@@ -551,7 +682,7 @@ export default class Shellspace extends View {
     if (!text.trim()) return;
     const path = typedPath(text);
     if (!path) {
-      this.actionError = "Type the full path, such as C:\\folder or ~\\Documents.";
+      this.actionError = pathHelp;
       cx.notify();
       return;
     }
@@ -592,6 +723,7 @@ export default class Shellspace extends View {
           .text_size(12).text_color(t.foreground).accessibility_label("Folder path")))
       .child(h_flex().flex_none().items_center().gap(2)
         .child(action("shellspace-path-save", "Pin this path", "check", t.working ?? t.accent ?? t.foreground, (_e, cx) => this.submitPath(cx)))
+        .child(action("shellspace-path-open", "Open folder", "circle-plus", t.muted, (_e, cx) => this.openTyped(cx)))
         .child(action("shellspace-path-cancel", "Cancel", "close", t.muted, (_e, cx) => this.closePath(cx))));
   }
 
@@ -787,6 +919,11 @@ export default class Shellspace extends View {
     const menu = v_flex().w(menuWidth).p(4).gap(1).rounded(9)
       .bg(t.popover ?? t.raised ?? t.surface ?? t.background)
       .border_1().border_color(t.border).shadow_md()
+      .child(this.menuItem("shellspace-menu-open", "Open folder…", "circle-plus", t, {
+        tip: "New Herdr space in a folder you choose",
+        onClick: (_e, cx) => this.pickAndOpen(cx),
+      }))
+      .child(div().mx(6).my(3).h(1).bg(t.border))
       .child(this.menuItem("shellspace-menu-folder", "Pin folder…", "folder-plus", t, {
         onClick: (_e, cx) => this.pickAndPin(cx, true),
       }))
@@ -883,6 +1020,78 @@ export default class Shellspace extends View {
         swatch(name, name[0].toUpperCase() + name.slice(1), color)));
   }
 
+  agentIcon(agent, size, t) {
+    if (!agent.icon) return icon("circle-plus").size(size).flex_none().text_color(t.muted);
+    return agent.tint ? svg(agent.icon).size(size).flex_none().text_color(t.foreground) : image(agent.icon).size(size).flex_none();
+  }
+
+  startButtons(row, key, t) {
+    const hover = (s) => s.bg(t.raised).text_color(t.foreground);
+    const starters = readStarters(shared(startersKey));
+    // Before Herdr's first answer, the usual two already hold their places.
+    const shown = this.agents ? starters.map(id => this.agents.find(agent => agent.key === id)).filter(Boolean)
+      : this.agentsFailed ? [] : defaultStarters.filter(agent => starters.includes(agent.key));
+    return h_flex().id("pin-start-" + key).flex_none().max_w(Math.max(102, Math.min(154, Math.floor(this.width / 2)))).flex_wrap().justify_end().items_center().gap(2)
+      .on_mouse_down_out((_e, cx) => { if (!this.startersOpen) this.closeStart(cx); })
+      .child(button("pin-start-terminal-" + key, "Terminal", "New space with a terminal")
+        .cursor_pointer().text_color(t.foreground).hover(hover)
+        .on_click((_e, cx) => this.startSpace(row, null, cx))
+        .child(svg("icons/shell.svg").size(15)))
+      .children(shown.map(agent => button(`pin-start-${agent.key}-${key}`, agent.name,
+        agent.run ? `New space with ${agent.name}` : `Looking for ${agent.name}…`)
+        .when(Boolean(agent.run), (el) => el.cursor_pointer().hover(hover)
+          .on_click((_e, cx) => this.startSpace(row, agent, cx)))
+        .when(!agent.run, (el) => el.opacity(0.4))
+        .child(this.agentIcon(agent, 15, t))))
+      .child(button("pin-start-choose-" + key, "Choose AI apps", "Choose which AI apps show here")
+        .cursor_pointer().text_color(this.startersOpen ? t.foreground : t.muted)
+        .when(this.startersOpen, (el) => el.bg(t.raised)).hover(hover)
+        .on_click((_e, cx) => {
+          if (Date.now() - this.startOpenedAt < 300 || Date.now() - this.startersClosedAt < 300) return;
+          this.startersOpen = true;
+          cx.notify();
+        })
+        .child(icon("pin-outline").size(14)));
+  }
+
+  startersPicker(key, t) {
+    const starters = readStarters(shared(startersKey));
+    const agents = this.agents ?? [];
+    const empty = this.agentsFailed ? "Could not check your AI apps. Click the plus again."
+      : this.agents ? "Herdr found no AI apps on this PC." : "Looking for your AI apps…";
+    return v_flex().id("pin-starters-" + key).w(208).max_h(320).overflow_y_scrollbar().p(4).gap(1).rounded(9)
+      .bg(t.popover ?? t.raised ?? t.surface ?? t.background)
+      .border_1().border_color(t.border).shadow_md().on_mouse_down("left", stop)
+      .child(div().px(8).pt(5).pb(4).text_size(11).text_color(t.muted).child(agents.length ? "Show beside Terminal" : empty))
+      .children(agents.map((agent) => {
+        const on = starters.includes(agent.key);
+        return h_flex().id(`pin-starter-${agent.key}-${key}`).h(28).flex_none().px(8).gap(8).items_center().rounded(5)
+          .cursor_pointer().text_color(t.foreground).hover((s) => s.bg(t.hover))
+          .accessibility_label(on ? `Hide ${agent.name}` : `Show ${agent.name}`)
+          .on_mouse_down("left", stop).on_click((_e, cx) => this.toggleStarter(agent.key, cx))
+          .child(this.agentIcon(agent, 14, t))
+          .child(div().flex_1().min_w(0).truncate().text_size(12).child(agent.name))
+          .when(on, (el) => el.child(icon("check").size(13).flex_none().text_color(t.foreground)));
+      }));
+  }
+
+  looseRow(row, t) {
+    return div().w_full().mt(4).child(Popover.new("shellspace-loose-apps").w_full().mouse_button("right").anchor("top_right")
+      .open(this.startersOpen)
+      .on_open_change((open, cx) => {
+        if (!open) this.closeStarters();
+        cx.notify();
+      })
+      .trigger(h_flex().id("shellspace-loose").w_full().min_w(0).pl(8).pr(2).py(6).gap(8).rounded(6)
+        .items_center().bg(t.hover).tooltip(row.path)
+        .child(icon("folder").size(14).flex_none().text_color(t.muted))
+        .child(v_flex().flex_1().min_w(0).gap(1)
+          .child(div().min_w(0).truncate().text_size(12.5).font_medium().text_color(t.foreground).child(row.name))
+          .child(div().min_w(0).truncate().text_size(11).text_color(t.muted).child(row.hint)))
+        .child(this.startButtons(row, looseKey, t)))
+      .content(this.startersPicker(looseKey, t)));
+  }
+
   unpinConfirmCard(row, key, t) {
     return v_flex().id("pin-unpin-confirm-" + key).w_full().px(8).py(8).gap(8).rounded(6)
       .bg(t.raised).border_1().border_color(t.border)
@@ -947,14 +1156,16 @@ export default class Shellspace extends View {
     const menuOpen = isFolder && this.contextMenuKey === key;
     const colorsOpen = isFolder && this.colorKey === key;
     const confirming = this.confirmUnpinKey === key;
+    const starting = isFolder && row.exists && this.startKey === key;
+    const choosing = starting && this.startersOpen;
     const place = key;
     const color = isFolder ? pinColors[row.color] : null;
     const dragged = this.dragging === place && this.dragMoved;
     const hover = (s) => s.bg(t.raised).text_color(t.foreground);
     const newSpaceLabel = "New Herdr space in this folder";
     const rowEl = h_flex().id("pin-row-" + key).w_full().min_w(0).pl(8).pr(2).py(6).gap(8).rounded(6)
-      .items_center().when(menuOpen || colorsOpen || confirming || dragged || (isFolder && this.noteDrag?.folder === row.id), (el) => el.bg(t.hover))
-      .when(!menuOpen && !colorsOpen && !confirming && !dragged, (el) => el.hover((s) => s.bg(t.hover)))
+      .items_center().when(menuOpen || colorsOpen || confirming || dragged || starting || (isFolder && this.noteDrag?.folder === row.id), (el) => el.bg(t.hover))
+      .when(!menuOpen && !colorsOpen && !confirming && !dragged && !starting, (el) => el.hover((s) => s.bg(t.hover)))
       .when(!this.noteDrag, (el) => el.tooltip(row.path))
       .when(!isFolder, (el) => el.on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.copy(row, cx); }))
       .child(h_flex().id("pin-icon-" + key).size(24).mx(-5).flex_none().items_center().justify_center().rounded(5)
@@ -974,12 +1185,12 @@ export default class Shellspace extends View {
             .child(div().flex_none().font_medium().text_color(t.blocked ?? t.dim).child("Missing"))
             .child(div().flex_none().text_color(t.muted).child("·"))
             .child(div().min_w(0).truncate().text_color(t.muted).child(row.hint))))
-      .child(h_flex().flex_none().items_center().gap(2)
+      .child(starting ? this.startButtons(row, key, t) : h_flex().flex_none().items_center().gap(2)
         .when(isFolder, (actions) => actions.child(button("pin-new-space-" + key, newSpaceLabel,
           row.exists ? newSpaceLabel : `${newSpaceLabel} (folder is missing)`)
           .text_color(row.exists ? t.muted : t.dim)
           .when(row.exists, (el) => el.cursor_pointer().hover(hover)
-            .on_click(() => run("space.new", { folder: row.path, machine: "" })))
+            .on_click((_e, cx) => this.openStart(row, cx)))
           .when(!row.exists, (el) => el.opacity(0.4))
           .child(icon("circle-plus").size(15))))
         .child(button("pin-copy-" + key, copied ? "Copied path" : "Copy path")
@@ -995,10 +1206,11 @@ export default class Shellspace extends View {
           .child(icon("close").size(12))));
 
     const node = isFolder
-      ? Popover.new("pin-ctx-" + key).w_full().mouse_button("right").anchor("top_left").open(menuOpen || colorsOpen)
+      ? Popover.new("pin-ctx-" + key).w_full().mouse_button("right").anchor(choosing ? "top_right" : "top_left").open(menuOpen || colorsOpen || choosing)
         .on_open_change((open, cx) => {
           if (open) {
             this.colorKey = null;
+            this.clearStart();
             this.contextMenuKey = key;
             this.pinMenuOpen = false;
             if (this.renamingKey) this.cancelRename(cx);
@@ -1008,11 +1220,12 @@ export default class Shellspace extends View {
               this.colorClosed = { key, at: Date.now() };
             }
             if (this.contextMenuKey === key) this.contextMenuKey = null;
+            if (this.startKey === key) this.closeStarters();
           }
           cx.notify();
         })
         .trigger(rowEl)
-        .content(colorsOpen ? this.colorPicker(row, key, t) : this.folderContextMenu(row, key, t))
+        .content(choosing ? this.startersPicker(key, t) : colorsOpen ? this.colorPicker(row, key, t) : this.folderContextMenu(row, key, t))
       : rowEl;
 
     // Rows trade places while the pointer is held; the buttons inside stop the press, so they never drag.
@@ -1619,7 +1832,8 @@ export default class Shellspace extends View {
       .when(Boolean(error), (el) => el.child(div().px(14).pt(10).pb(2).text_size(11.5)
         .text_color(t.blocked ?? t.dim).child(error)))
       .child(div().flex_none().px(6).pt(12).child(this.newSpaceRow(t, bare || dockId ? null : overlay))
-        .when(this.pathOpen && Boolean(this.pathInput), (el) => el.child(this.pathRow(t))))
+        .when(this.pathOpen && Boolean(this.pathInput), (el) => el.child(this.pathRow(t)))
+        .when(Boolean(this.loose), (el) => el.child(this.looseRow(this.loose, t))))
       .child(v_flex().id("shellspace-list")
         .on_window_mouse_up("left", (_e, cx) => this.endDrag(cx))
         .on_window_mouse_move((event, cx) => {
@@ -1645,7 +1859,7 @@ export default class Shellspace extends View {
             .child(this.emptyAction("shellspace-empty-pin-file", "Pin file", "file", t, (_e, cx) => this.pickAndPin(cx, false)))
             .child(this.emptyAction("shellspace-empty-pin-path", "Type a path", "square-pen", t, (_e, cx) => this.openPath(cx))))))
         .child(this.notesSection(t, drawer)));
-    if (!drawer) return content.on_key_down((event, cx) => this.noteEscape(event, cx));
+    if (!drawer) return content.on_key_down((event, cx) => this.startEscape(event, cx) || this.noteEscape(event, cx));
     // Starts off the left edge and slides in after the first layout. Closing slides it back out.
     const shown = this.drawerIn && !this.hiding;
     return div().id("shellspace-drawer").size_full().overflow_hidden()
@@ -1657,7 +1871,7 @@ export default class Shellspace extends View {
         }
       })
       .on_key_down((event, cx) => {
-        if (!this.noteEscape(event, cx) && (event.key === "escape" || event.keystroke === "escape")) this.closeDrawer(cx);
+        if (!this.startEscape(event, cx) && !this.noteEscape(event, cx) && (event.key === "escape" || event.keystroke === "escape")) this.closeDrawer(cx);
       })
       .child(div().id("shellspace-drawer-card").absolute().top(inset).bottom(inset).w(drawer - inset * 2)
         .left(shown ? inset : -drawer)
