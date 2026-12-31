@@ -16,7 +16,7 @@
 
 <p align="center">
   <a href="https://shelmecha.github.io/shellspace/"><strong>Try it in your browser</strong></a> &nbsp;·&nbsp;
-  <a href="https://github.com/shelmecha/shellspace/releases/download/v0.2.0/Shellspace-0.2.0-windows-x64.zip"><strong>Download for Windows x64</strong></a> &nbsp;·&nbsp;
+  <a href="#quick-start"><strong>Install on Windows</strong></a> &nbsp;·&nbsp;
   <a href="#herdr-desktop"><strong>Use it in Herdr</strong></a>
 </p>
 
@@ -39,33 +39,27 @@ The Windows app and the Herdr drawer share the same notes. The browser demo keep
 
 ## Quick start
 
-1. **[Download the ZIP](https://github.com/shelmecha/shellspace/releases/download/v0.2.0/Shellspace-0.2.0-windows-x64.zip)** and extract it.
-2. Open a terminal in the extracted folder and run:
+1. Open **Terminal** or **PowerShell** from Start, paste this line and press <kbd>Enter</kbd>:
 
    ```powershell
-   .\Shellspace.exe
+   irm https://github.com/shelmecha/shellspace/releases/latest/download/get.ps1 | iex
    ```
 
+2. Shellspace opens by itself. Next time, open it from the Start menu or type `shellspace` in a terminal.
 3. Press <kbd>F</kbd> to add a folder, <kbd>N</kbd> to write a note and <kbd>O</kbd> to open PowerShell there.
 
-> [!NOTE]
-> The app is unsigned, so Windows may warn you when you open it. You can check the download first.
+The line downloads the newest version, checks it and installs it for your account only. When there is a new version, Shellspace asks if you want it. To remove it, open **Settings → Apps**. Your notes stay.
 
 > [!WARNING]
 > **Coming from 0.2.0-beta.1?** [Back up your notes](docs/guide.md#upgrade-or-remove-shellspace) with beta.1 first. It cannot open them after a newer version has used them.
 
 <details>
-<summary><strong>Check the download</strong></summary>
+<summary><strong>Use the ZIP instead</strong></summary>
 
-1. Save the ZIP and its [SHA-256 file](https://github.com/shelmecha/shellspace/releases/download/v0.2.0/Shellspace-0.2.0-windows-x64.zip.sha256) in the same folder.
-2. Open PowerShell there and run:
+1. [Download the ZIP](https://github.com/shelmecha/shellspace/releases/download/v0.2.0/Shellspace-0.2.0-windows-x64.zip) and extract it.
+2. Open a terminal in the extracted folder and run `.\Shellspace.exe`.
 
-   ```powershell
-   Get-FileHash .\Shellspace-0.2.0-windows-x64.zip -Algorithm SHA256
-   Get-Content .\Shellspace-0.2.0-windows-x64.zip.sha256
-   ```
-
-3. The two 64-character codes must match. If they do not, download both files again.
+The app is unsigned, so Windows may warn you when you open a downloaded copy. To check the download first, compare the output of `Get-FileHash .\Shellspace-0.2.0-windows-x64.zip` with its [SHA-256 file](https://github.com/shelmecha/shellspace/releases/download/v0.2.0/Shellspace-0.2.0-windows-x64.zip.sha256).
 
 </details>
 
@@ -234,8 +228,8 @@ Do not change anything else.
 ```text
 Set up the Shellspace Windows app from https://github.com/shelmecha/shellspace/releases.
 Read "Quick start" in its README first.
-Download the newest Windows x64 ZIP and its .sha256 file, and stop if the checksum does not match.
-Extract it to a new folder and tell me how to open it.
+Read get.ps1 from the newest release, tell me what it does, then run it.
+Tell me how to open Shellspace.
 Do not turn off any Windows security warning for me.
 ```
 

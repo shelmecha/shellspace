@@ -4,6 +4,8 @@
 
 - This is the first release without the beta label. Boards from 0.2.0-beta.2 open as they are.
 - Shellspace is now open source under the [MIT license](https://github.com/shelmecha/shellspace/blob/main/LICENSE). You can use, change and share it. The ZIP includes `LICENSE.txt` in place of the beta terms.
+- Install Shellspace by pasting one line into PowerShell. It adds Shellspace to the Start menu, makes the `shellspace` command work and lists the app in **Settings → Apps**. The app now has its own icon.
+- The Windows app now tells you when there is a new version and asks if you want to download it. One press puts it in place, and it is there the next time you open Shellspace. **Later** asks again after a day.
 - Choose a folder's color in the Windows app when you add or edit a favorite. The Herdr drawer shows the same color.
 - Choose what a new Herdr space starts with. Click the circled plus beside a folder in the Herdr drawer, then **Terminal**, **Claude Code** or **Codex**. The pin icon there chooses which installed AI apps show.
 - Open a folder in Herdr without pinning it. Choose **+ Pin → Open folder…**, or type a path and click the circled plus.

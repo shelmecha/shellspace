@@ -14,7 +14,7 @@ const helper = resolve("dist/explorer/ShellspacePin.exe")
 const EXE = resolve("dist/Shellspace.exe")
 
 const runNativeProbe = process.argv[2] === "--exercise-native"
-if (!runNativeProbe) test("generates PNG logos, a two-size ICO and a parsed sparse Appx manifest", () => {
+if (!runNativeProbe) test("generates PNG logos, a four-size ICO and a parsed sparse Appx manifest", () => {
   const dir = mkdtempSync(join(tmpdir(), "shellspace-assets-"))
   try {
     execFileSync("node", [resolve("explorer/make-assets.mjs"), dir], { windowsHide: true })
@@ -30,9 +30,10 @@ if (!runNativeProbe) test("generates PNG logos, a two-size ICO and a parsed spar
       checkPng(readFileSync(join(dir, name)), size)
     }
     const ico = readFileSync(join(dir, "shellspace.ico"))
-    expect(ico.subarray(0, 6)).toEqual(Buffer.from([0, 0, 1, 0, 2, 0]))
-    for (const [entry, size] of [[6, 32], [22, 16]]) {
-      expect([ico[entry], ico[entry + 1]]).toEqual([size, size])
+    expect(ico.subarray(0, 6)).toEqual(Buffer.from([0, 0, 1, 0, 4, 0]))
+    for (const [entry, size] of [[6, 256], [22, 48], [38, 32], [54, 16]]) {
+      // An icon file writes 256 as 0.
+      expect([ico[entry], ico[entry + 1]]).toEqual([size % 256, size % 256])
       const offset = ico.readUInt32LE(entry + 12)
       checkPng(ico.subarray(offset, offset + ico.readUInt32LE(entry + 8)), size)
     }

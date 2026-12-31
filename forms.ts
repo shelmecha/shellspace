@@ -28,6 +28,8 @@ export type FormData = {
   cursor?: number;
   conflict?: string;
   message?: string;
+  /** Button names for a question that removes nothing. */
+  answers?: [yes: string, no: string];
   clipboardOptions?: ClipboardOptions;
 };
 
@@ -451,9 +453,9 @@ export function form(
     text(hint, "Tab", { attributes: TextAttributes.BOLD });
     text(hint, "to move", { fg: muted });
   }
-  button(actions, "Cancel Esc", { width: 14 }, cancel, undefined, isNote ? "quiet" : undefined);
-  const removing = data.kind === "confirm";
-  const primaryAction = removing ? "Remove Ctrl+S" : isNote ? "✓ Save Ctrl+S" : "Save Ctrl+S";
+  button(actions, data.answers?.[1] ?? "Cancel Esc", { width: 14 }, cancel, undefined, isNote ? "quiet" : undefined);
+  const removing = data.kind === "confirm" && !data.answers;
+  const primaryAction = data.answers?.[0] ?? (removing ? "Remove Ctrl+S" : isNote ? "✓ Save Ctrl+S" : "Save Ctrl+S");
   button(actions, primaryAction, { width: 17 }, submit, removing ? rose : mint, isNote ? "save" : undefined);
 
   let started = false;

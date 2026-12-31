@@ -8,6 +8,7 @@ import { request, browse, ConflictError, readBoard } from "./backend"
 import { boardAction, boardPayload, failure } from "./herdr/mods/shellspace/store.mjs"
 import { copyBoard } from "./recovery"
 import { version } from "./package.json"
+import { watchUpdates } from "./update"
 import { realpathSync } from "node:fs"
 import { homedir } from "node:os"
 import { resolve } from "node:path"
@@ -415,7 +416,25 @@ export function mount(renderer: CliRenderer, send: (action: object) => Snapshot 
       draw()
     } catch { /* Retry after a transient read failure. F5 reports persistent errors. */ }
   }
-  return {state, act, refreshBoard}
+  const occupied = () => !!modal || !!draft || !!state.busy || renderer.isDestroyed || renderer.width < 60 || renderer.height < 20
+  /** False when someone is in the middle of something. */
+  function offerUpdate(next: string, download: () => void, later: () => void) {
+    if (occupied()) return false
+    modal = form(renderer, {
+      kind: "confirm", title: "There's a new version. Download it?",
+      message: `Shellspace ${next} is out. You have ${version}. Your notes and folders stay as they are, and you can keep working while it downloads.`,
+      answers: ["Download Ctrl+S", "Later Esc"],
+    }, () => { close(); download() }, () => { close(); later() }, browse)
+    renderer.root.add(modal)
+    return true
+  }
+  function say(message: string) {
+    if (occupied()) return false
+    state.message = message
+    draw()
+    return true
+  }
+  return {state, act, refreshBoard, offerUpdate, say}
 }
 
 type Pin = ReturnType<typeof request>["pins"][number]
@@ -536,9 +555,16 @@ async function run(args: string[]) {
   const renderer = await createCliRenderer({useMouse:true, enableMouseMovement:true, consoleMode:"disabled", exitOnCtrlC:false})
   try {
     const app = mount(renderer, action => request(action, root), noteClipboard(root))
-    const poll = setInterval(() => app.refreshBoard(() => readBoard(root)), 1100)
+    const updates = watchUpdates(app, root)
+    const poll = setInterval(() => {
+      app.refreshBoard(() => readBoard(root))
+      updates.tick()
+    }, 1100)
     try { await renderer.closed }
-    finally { clearInterval(poll) }
+    finally {
+      clearInterval(poll)
+      updates.stop()
+    }
   } finally {
     if (!renderer.isDestroyed) renderer.destroy()
   }

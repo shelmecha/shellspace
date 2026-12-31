@@ -37,9 +37,11 @@ function notices() {
 try {
   mkdirSync(stage)
   const exe = join(stage, "Shellspace.exe")
+  const assets = join(rehearsal, "assets")
+  execFileSync(process.execPath, ["explorer/make-assets.mjs", assets])
   execFileSync(bun, ["build", "--compile", "--no-compile-autoload-dotenv", "--no-compile-autoload-bunfig",
     "--windows-title", "Shellspace", "--windows-version", pkg.version.split("-")[0] + "." + (pkg.version.match(/-beta\.(\d+)$/)?.[1] ?? "0"),
-    "--windows-description", "Favorite folders and sticky notes", "main.ts", "--outfile", exe], {stdio:"inherit"})
+    "--windows-icon", join(assets, "shellspace.ico"), "--windows-description", "Favorite folders and sticky notes", "main.ts", "--outfile", exe], {stdio:"inherit"})
   // The portable build ships the offline guide instead of the GitHub tour.
   copyFileSync("docs/guide.md", join(stage,"README.md"))
   copyFileSync("LICENSE", join(stage,"LICENSE.txt"))
@@ -51,6 +53,7 @@ try {
   execFileSync(tar, ["-a", "-cf", "../" + name, ...readdirSync(stage).sort()], {cwd:stage})
   writeFileSync(archive + ".sha256", hash(archive) + "  " + name + "\n")
   copyFileSync(exe, join(dist,"Shellspace.exe"))
+  copyFileSync("get.ps1", join(dist,"get.ps1"))
   // Native integration tests need the new executable. Keep the ZIP private until all checks pass.
   if (process.argv.includes("--release")) {
     execFileSync(process.execPath, [process.env.npm_execpath, "test"], {stdio:"inherit"})

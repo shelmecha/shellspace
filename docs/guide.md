@@ -4,9 +4,19 @@ Keep favorite folders on the left and sticky notes on the right. Open PowerShell
 
 ## Start on Windows x64
 
-Compare the ZIP's SHA-256 hash with the matching `.sha256` file from the release page. Run `Get-FileHash .\<downloaded-zip> -Algorithm SHA256` from PowerShell, replacing `<downloaded-zip>` with the real filename. If the hashes differ, download both files again before extracting.
+Paste this line into PowerShell to install Shellspace for your account:
+
+```powershell
+irm https://github.com/shelmecha/shellspace/releases/latest/download/get.ps1 | iex
+```
+
+It downloads the newest version, checks it, adds Shellspace to the Start menu and makes `shellspace` work in new terminals. Remove it in **Settings → Apps**. Your notes stay.
+
+To use the ZIP without installing: compare the ZIP's SHA-256 hash with the matching `.sha256` file from the release page. Run `Get-FileHash .\<downloaded-zip> -Algorithm SHA256` from PowerShell, replacing `<downloaded-zip>` with the real filename. If the hashes differ, download both files again before extracting.
 
 Extract the ZIP. Open PowerShell in the extracted folder and run `.\Shellspace.exe` in a terminal at least 60 columns wide and 20 rows tall. The executable includes the app runtime. The app is unsigned. The browser demo stores its notes separately. Herdr and File Explorer integrations install from a source checkout.
+
+**Updates.** When there is a new version, Shellspace asks **There's a new version. Download it?** Press **Ctrl+S** to download it, then close and reopen Shellspace. Your notes and folders stay as they are. **Esc** asks again after a day. To find out, Shellspace asks GitHub for the newest version number when it opens and once a day. It sends no notes, folder names or other data about you.
 
 Shellspace is open source under the MIT license. See LICENSE.txt. The included libraries keep their own licenses. THIRD-PARTY-NOTICES.txt lists them and explains how to rebuild the app.
 
@@ -111,15 +121,17 @@ Open the app and check a favorite and note. Restore refuses to replace an existi
 
 ## Upgrade or remove Shellspace
 
+An installed Shellspace asks when there is a new version and replaces itself. The steps below are for older versions and for the ZIP.
+
 **Upgrading from 0.2.0-beta.1** — Keep a snapshot made with beta.1 before opening your board in a newer version. The older app rejects databases and backups containing the new drawer recovery table. Use the newer version for subsequent backups and restores. To roll back, restore your original snapshot into an empty profile with beta.1. It only contains changes up to the time of that snapshot.
 
 Close older source builds too. If you use Herdr, finish pending saves and update the drawer from the same checkout as the app before reopening it. Avoid running two versions against one profile.
 
 1. Save any open drafts, close the app with **Q** and close the Herdr drawer if you use it. Make a snapshot with `--backup` after any pending changes have saved.
-2. Verify and extract the new ZIP into a fresh folder. Keep the older copy and snapshot until you check the new version.
+2. Paste the install line again, or verify and extract the new ZIP into a fresh folder. Keep the older copy and snapshot until you check the new version.
 3. Run the new executable. It opens the same profile when launched with the same data root. Select a saved favorite and verify its notes before removing the old folder.
 
-To remove the portable app, close it and delete the extracted copy. Your data folder stays in place. Use the Explorer uninstall script separately if you installed those menus. If you added the Herdr integration, restore the affected layout and mods from your pre-install backup, preserving any later edits you need. Keep a private backup before removing any profile data.
+To remove Shellspace, open **Settings → Apps**. If you use the ZIP, close the app and delete the extracted copy. Your data folder stays in place. Use the Explorer uninstall script separately if you installed those menus. If you added the Herdr integration, restore the affected layout and mods from your pre-install backup, preserving any later edits you need. Keep a private backup before removing any profile data.
 
 ## Verify or report a problem
 

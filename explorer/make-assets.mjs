@@ -84,7 +84,7 @@ function icon(sizes) {
 save("StoreLogo.png", logo(50))
 save("Square44x44Logo.png", logo(44))
 save("Square150x150Logo.png", logo(150))
-save("shellspace.ico", icon([32, 16]))
+save("shellspace.ico", icon([256, 48, 32, 16]))
 
 const clsid = "7B3A9D51-4E9C-4E6A-9D55-2F84C6E10A42"
 save("AppxManifest.xml", `<?xml version="1.0" encoding="utf-8"?>
