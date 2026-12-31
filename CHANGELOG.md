@@ -1,7 +1,8 @@
 # Changelog
 
-## [0.2.0-beta.3] - Unreleased
+## [0.2.0] - 2026-12-31
 
+- This is the first release without the beta label. Boards from 0.2.0-beta.2 open as they are.
 - Shellspace is now open source under the [MIT license](https://github.com/shelmecha/shellspace/blob/main/LICENSE). You can use, change and share it. The ZIP includes `LICENSE.txt` in place of the beta terms.
 - Choose a folder's color in the Windows app when you add or edit a favorite. The Herdr drawer shows the same color.
 - Choose what a new Herdr space starts with. Click the circled plus beside a folder in the Herdr drawer, then **Terminal**, **Claude Code** or **Codex**. The pin icon there chooses which installed AI apps show.

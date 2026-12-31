@@ -1,4 +1,4 @@
-name: Windows beta
+name: Windows release build
 on:
   workflow_dispatch:
   push:

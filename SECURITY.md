@@ -6,4 +6,4 @@ Please report security problems privately. Do not open a public issue.
 
 Include the Shellspace version, your Windows version and the steps to reproduce the problem. Use sample folder paths and notes. Never attach your database, backups or full board exports.
 
-Fixes go into the newest [release](https://github.com/shelmecha/shellspace/releases). Older betas do not get separate fixes.
+Fixes go into the newest [release](https://github.com/shelmecha/shellspace/releases). Older versions do not get separate fixes.

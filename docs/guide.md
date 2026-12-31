@@ -6,7 +6,7 @@ Keep favorite folders on the left and sticky notes on the right. Open PowerShell
 
 Compare the ZIP's SHA-256 hash with the matching `.sha256` file from the release page. Run `Get-FileHash .\<downloaded-zip> -Algorithm SHA256` from PowerShell, replacing `<downloaded-zip>` with the real filename. If the hashes differ, download both files again before extracting.
 
-Extract the ZIP. Open PowerShell in the extracted folder and run `.\Shellspace.exe` in a terminal at least 60 columns wide and 20 rows tall. The executable includes the app runtime. This beta is unsigned. The browser demo stores its notes separately. Herdr and File Explorer integrations install from a source checkout.
+Extract the ZIP. Open PowerShell in the extracted folder and run `.\Shellspace.exe` in a terminal at least 60 columns wide and 20 rows tall. The executable includes the app runtime. The app is unsigned. The browser demo stores its notes separately. Herdr and File Explorer integrations install from a source checkout.
 
 Shellspace is open source under the MIT license. See LICENSE.txt. The included libraries keep their own licenses. THIRD-PARTY-NOTICES.txt lists them and explains how to rebuild the app.
 
@@ -111,7 +111,7 @@ Open the app and check a favorite and note. Restore refuses to replace an existi
 
 ## Upgrade or remove Shellspace
 
-**Upgrading from 0.2.0-beta.1** — Keep a snapshot made with beta.1 before opening your board in beta.2. The older app rejects databases and backups containing the new drawer recovery table. Use beta.2 for subsequent backups and restores. To roll back, restore your original snapshot into an empty profile with beta.1. It only contains changes up to the time of that snapshot.
+**Upgrading from 0.2.0-beta.1** — Keep a snapshot made with beta.1 before opening your board in a newer version. The older app rejects databases and backups containing the new drawer recovery table. Use the newer version for subsequent backups and restores. To roll back, restore your original snapshot into an empty profile with beta.1. It only contains changes up to the time of that snapshot.
 
 Close older source builds too. If you use Herdr, finish pending saves and update the drawer from the same checkout as the app before reopening it. Avoid running two versions against one profile.
 

@@ -16,7 +16,7 @@
 
 <p align="center">
   <a href="https://shelmecha.github.io/shellspace/"><strong>Try it in your browser</strong></a> &nbsp;·&nbsp;
-  <a href="https://github.com/shelmecha/shellspace/releases/download/v0.2.0-beta.2/Shellspace-0.2.0-beta.2-windows-x64.zip"><strong>Download for Windows x64</strong></a> &nbsp;·&nbsp;
+  <a href="https://github.com/shelmecha/shellspace/releases/download/v0.2.0/Shellspace-0.2.0-windows-x64.zip"><strong>Download for Windows x64</strong></a> &nbsp;·&nbsp;
   <a href="#herdr-desktop"><strong>Use it in Herdr</strong></a>
 </p>
 
@@ -39,7 +39,7 @@ The Windows app and the Herdr drawer share the same notes. The browser demo keep
 
 ## Quick start
 
-1. **[Download the ZIP](https://github.com/shelmecha/shellspace/releases/download/v0.2.0-beta.2/Shellspace-0.2.0-beta.2-windows-x64.zip)** and extract it.
+1. **[Download the ZIP](https://github.com/shelmecha/shellspace/releases/download/v0.2.0/Shellspace-0.2.0-windows-x64.zip)** and extract it.
 2. Open a terminal in the extracted folder and run:
 
    ```powershell
@@ -49,20 +49,20 @@ The Windows app and the Herdr drawer share the same notes. The browser demo keep
 3. Press <kbd>F</kbd> to add a folder, <kbd>N</kbd> to write a note and <kbd>O</kbd> to open PowerShell there.
 
 > [!NOTE]
-> This beta is unsigned, so Windows may warn you when you open it. You can check the download first.
+> The app is unsigned, so Windows may warn you when you open it. You can check the download first.
 
 > [!WARNING]
-> **Coming from beta.1?** [Back up your notes](docs/guide.md#upgrade-or-remove-shellspace) with beta.1 first. It cannot open them after beta.2 has used them.
+> **Coming from 0.2.0-beta.1?** [Back up your notes](docs/guide.md#upgrade-or-remove-shellspace) with beta.1 first. It cannot open them after a newer version has used them.
 
 <details>
 <summary><strong>Check the download</strong></summary>
 
-1. Save the ZIP and its [SHA-256 file](https://github.com/shelmecha/shellspace/releases/download/v0.2.0-beta.2/Shellspace-0.2.0-beta.2-windows-x64.zip.sha256) in the same folder.
+1. Save the ZIP and its [SHA-256 file](https://github.com/shelmecha/shellspace/releases/download/v0.2.0/Shellspace-0.2.0-windows-x64.zip.sha256) in the same folder.
 2. Open PowerShell there and run:
 
    ```powershell
-   Get-FileHash .\Shellspace-0.2.0-beta.2-windows-x64.zip -Algorithm SHA256
-   Get-Content .\Shellspace-0.2.0-beta.2-windows-x64.zip.sha256
+   Get-FileHash .\Shellspace-0.2.0-windows-x64.zip -Algorithm SHA256
+   Get-Content .\Shellspace-0.2.0-windows-x64.zip.sha256
    ```
 
 3. The two 64-character codes must match. If they do not, download both files again.
@@ -88,7 +88,7 @@ The Windows app and the Herdr drawer share the same notes. The browser demo keep
 | Switch panes and move | <kbd>Tab</kbd> then arrow keys, or click |
 | Open a folder in PowerShell | <kbd>Enter</kbd> in Favorites or <kbd>O</kbd> |
 | Add, edit or remove a favorite | <kbd>F</kbd> · <kbd>E</kbd> · <kbd>R</kbd> |
-| Color a favorite (coming in beta.3) | <kbd>E</kbd>, then pick a color |
+| Color a favorite | <kbd>E</kbd>, then pick a color |
 | Add, edit or delete a note | <kbd>N</kbd> · <kbd>M</kbd> or <kbd>Enter</kbd> in Notes · <kbd>D</kbd> |
 | Pin a note to the top, or unpin it | <kbd>P</kbd> |
 | Reorder notes or favorites | <kbd>Shift</kbd> + arrow keys in either pane |
@@ -316,5 +316,3 @@ Shellspace is open source, and you do not need to write code to help.
 ## License
 
 [MIT](LICENSE). Use it, change it and share it. Included libraries keep their own licenses.
-
-The beta.2 download still contains its older beta terms. The next version will include the MIT license.

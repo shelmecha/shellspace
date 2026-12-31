@@ -13,7 +13,7 @@ Follow the Windows x64 [source setup](README.md#run-from-source). Use a separate
 - Run `node scripts/release-hygiene.mjs --check` for version and workflow consistency.
 - Run `npm run release` to rehearse a release on Windows x64 with the Explorer prerequisites in the [README](README.md#save-from-file-explorer-build-from-source). It writes the release files to `dist/`.
 
-The **Windows beta** workflow also runs `e2e/first-use.mjs` on a clean GitHub Windows machine. It drives the packaged app in a real terminal: save a folder and a note, open PowerShell there, restart and find the note. It runs only on GitHub because it writes a PowerShell profile.
+The **Windows release build** workflow also runs `e2e/first-use.mjs` on a clean GitHub Windows machine. It drives the packaged app in a real terminal: save a folder and a note, open PowerShell there, restart and find the note. It runs only on GitHub because it writes a PowerShell profile.
 
 Describe what changed and how you checked it in the pull request. Keep generated ZIPs, fixture databases, local notes and personal screenshots out of the diff.
 
