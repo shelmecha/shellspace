@@ -48,6 +48,8 @@ The Windows app and the Herdr drawer share the same notes. The browser demo keep
 2. Shellspace opens by itself. Next time, open it from the Start menu or type `shellspace` in a terminal.
 3. Press <kbd>F</kbd> to add a folder, <kbd>N</kbd> to write a note and <kbd>O</kbd> to open PowerShell there.
 
+![Paste one line in PowerShell and Shellspace installs and opens. When a new version comes out, it asks. Press Download, reopen it, and your notes are still there.](docs/install.gif)
+
 The line downloads the newest version, checks it and installs it for your account only. When there is a new version, Shellspace asks if you want it. To remove it, open **Settings → Apps**. Your notes stay.
 
 > [!WARNING]

@@ -100,6 +100,7 @@ Remove-Item -LiteralPath $app -Recurse -Force
     Set-ItemProperty $entry NoModify 1 -Type DWord
     Set-ItemProperty $entry NoRepair 1 -Type DWord
 
-    Write-Host "Shellspace $version is installed. Open it from the Start menu, or type shellspace in a terminal."
+    Write-Host "Shellspace $version is installed."
+    Write-Host 'Open it from the Start menu, or type shellspace in a terminal.'
     Start-Process $exe
 }
