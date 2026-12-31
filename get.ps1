@@ -5,7 +5,8 @@
     $ErrorActionPreference = 'Stop'
     $ProgressPreference = 'SilentlyContinue'
     $latest = 'https://api.github.com/repos/shelmecha/shellspace/releases/latest'
-    $app = Join-Path $env:LOCALAPPDATA 'Programs\Shellspace'
+    # Windows sometimes shortens a long account name here (NAME~1). The full name matches what the uninstaller sees.
+    $app = Join-Path ([IO.Path]::GetFullPath($env:LOCALAPPDATA)) 'Programs\Shellspace'
     $exe = Join-Path $app 'Shellspace.exe'
     $menu = [Environment]::GetFolderPath('Programs')
     $user = 'HKCU:'
@@ -89,7 +90,7 @@
     [IO.File]::WriteAllText((Join-Path $app 'uninstall.ps1'), @'
 # Removes Shellspace. Your notes and folders stay in %LOCALAPPDATA%\Shellspace.
 $ErrorActionPreference = 'Stop'
-$app = $PSScriptRoot
+$app = [IO.Path]::GetFullPath($PSScriptRoot)
 $exe = Join-Path $app 'Shellspace.exe'
 $menu = [Environment]::GetFolderPath('Programs')
 $user = 'HKCU:'

@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test"
 import { createHash } from "node:crypto"
 import { execFileSync } from "node:child_process"
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { createTestRenderer } from "@opentui/core/testing"
@@ -175,13 +175,13 @@ describe("installing with one line", () => {
       expect(existsSync(join(herdrHome, "drawer.txt"))).toBe(herdr)
       expect(execFileSync(exe, { encoding: "utf8" }).trim()).toBe("9.0.0")
       expect(existsSync(join(menu, "Shellspace.lnk"))).toBe(true)
-      expect(userPath()).toBe("REG_EXPAND_SZ    %USERPROFILE%\\tools;C:\\Other;" + app)
+      expect(userPath()).toBe("REG_EXPAND_SZ    %USERPROFILE%\\tools;C:\\Other;" + realpathSync.native(app))
       expect(reg("query", key + "\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Shellspace")).toContain("uninstall.ps1")
 
       writeFileSync(join(app, "README.md"), "previous version")
       expect((await get()).text).toContain("is installed")
       expect(readFileSync(join(app, "README.md"), "utf8")).toBe("new")
-      expect(userPath().split(app)).toHaveLength(2)
+      expect(userPath().split(realpathSync.native(app))).toHaveLength(2)
       expect(readdirSync(app).filter(name => name.includes(".old-"))).toEqual([])
       expect(readdirSync(home).filter(name => name.startsWith("shellspace-"))).toEqual([])
 
