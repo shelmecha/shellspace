@@ -10,8 +10,29 @@
     $menu = [Environment]::GetFolderPath('Programs')
     $user = 'HKCU:'
 
+    $herdrHome = if ($env:HERDR_APP_HOME) { $env:HERDR_APP_HOME } elseif ($env:XDG_CONFIG_HOME) { Join-Path $env:XDG_CONFIG_HOME 'herdr-app' } else { Join-Path $HOME '.config\herdr-app' }
+
     if (![Environment]::Is64BitOperatingSystem) { throw 'Shellspace needs 64-bit Windows.' }
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+
+    # Only somebody who uses Herdr Desktop gets a question. $env:SHELLSPACE_HERDR = 'yes' or 'no' answers it beforehand.
+    $added = Join-Path $app 'herdr\installed.txt'
+    $drawer = Test-Path -LiteralPath $added
+    if ($drawer) { $herdrHome = [IO.File]::ReadAllText($added) }
+    elseif ((Get-Command herdr-app -CommandType Application -ErrorAction Ignore) -and (Test-Path -LiteralPath (Join-Path $herdrHome 'layouts\main.json'))) {
+        $answer = $env:SHELLSPACE_HERDR
+        if (!$answer -and ![Console]::IsInputRedirected) {
+            Write-Host ''
+            Write-Host 'You have Herdr Desktop. What do you want to install?'
+            Write-Host ''
+            Write-Host '  1  Shellspace, and its button in Herdr'
+            Write-Host '  2  Only Shellspace'
+            Write-Host ''
+            do { $answer = (Read-Host 'Type 1 or 2 and press Enter').Trim() } until ($answer -in '1', '2')
+        }
+        $drawer = $answer -in '1', 'yes'
+    }
+
     $temp = Join-Path ([IO.Path]::GetTempPath()) ('shellspace-' + [guid]::NewGuid())
     New-Item $temp -ItemType Directory | Out-Null
     try {
@@ -33,9 +54,11 @@
         New-Item $app -ItemType Directory -Force | Out-Null
         $old = Join-Path $app "Shellspace.old-$([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()).exe"
         $moved = Test-Path -LiteralPath $exe
+        Remove-Item -LiteralPath (Join-Path $app 'herdr\mods') -Recurse -Force -ErrorAction SilentlyContinue
+        Get-ChildItem -LiteralPath $files | Where-Object Name -ne 'Shellspace.exe' | Copy-Item -Destination $app -Recurse -Force
         if ($moved) { Move-Item -LiteralPath $exe $old }
         try {
-            Get-ChildItem -LiteralPath $files | Copy-Item -Destination $app -Recurse -Force
+            Move-Item -LiteralPath (Join-Path $files 'Shellspace.exe') $exe
             if ((& $exe --version) -ne $version) { throw 'Shellspace did not start on this PC.' }
         } catch {
             if ($moved) { Move-Item -LiteralPath $old $exe -Force }
@@ -75,6 +98,11 @@ if ($open) {
     Write-Host 'Save your notes and close Shellspace. It will then be removed.'
     $open | Wait-Process
 }
+$herdr = Join-Path $app 'herdr\installed.txt'
+if (Test-Path -LiteralPath $herdr) {
+    try { & (Join-Path $app 'herdr\uninstall.ps1') -HerdrAppHome ([IO.File]::ReadAllText($herdr)) | Out-Null }
+    catch { Write-Host "The button in Herdr is still there: $_" }
+}
 $file = Join-Path $menu 'Shellspace.lnk'
 if ((Test-Path -LiteralPath $file) -and (New-Object -ComObject Shell.Application).NameSpace($menu).ParseName('Shellspace.lnk').GetLink.Path -eq $exe) { Remove-Item -LiteralPath $file }
 $environment = Get-Item "$user\Environment"
@@ -102,5 +130,13 @@ Remove-Item -LiteralPath $app -Recurse -Force
 
     Write-Host "Shellspace $version is installed."
     Write-Host 'Open it from the Start menu, or type shellspace in a terminal.'
+    if ($drawer) {
+        Write-Host 'Adding it to Herdr...'
+        # Windows PowerShell would stop at the first line another program writes as an error.
+        $ErrorActionPreference = 'Continue'
+        $out = & "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File (Join-Path $app 'herdr\install.ps1') -HerdrAppHome $herdrHome -Show 2>&1
+        if ($LASTEXITCODE -eq 0) { Write-Host @($out)[-1] }
+        else { Write-Warning "Shellspace works, but its button in Herdr was not added. $(($out | Select-Object -First 1))" }
+    }
     Start-Process $exe
 }

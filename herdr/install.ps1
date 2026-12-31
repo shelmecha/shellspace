@@ -1,5 +1,7 @@
 param(
-  [string]$HerdrAppHome = $(if ($env:HERDR_APP_HOME) { $env:HERDR_APP_HOME } elseif ($env:XDG_CONFIG_HOME) { Join-Path $env:XDG_CONFIG_HOME 'herdr-app' } else { Join-Path $HOME '.config\herdr-app' })
+  [string]$HerdrAppHome = $(if ($env:HERDR_APP_HOME) { $env:HERDR_APP_HOME } elseif ($env:XDG_CONFIG_HOME) { Join-Path $env:XDG_CONFIG_HOME 'herdr-app' } else { Join-Path $HOME '.config\herdr-app' }),
+  # Shows the drawer's button right away: opens Herdr if needed, and switches from Herdr's own layout.
+  [switch]$Show
 )
 
 $ErrorActionPreference = 'Stop'
@@ -10,7 +12,10 @@ if ([IO.Path]::GetFullPath($mods).TrimEnd('\', '/') -ieq [IO.Path]::GetFullPath(
   throw 'The destination must differ from the source mods directory.'
 }
 $exe = (Get-Command herdr-app -CommandType Application | Select-Object -First 1).Source
-$node = (Get-Command node -CommandType Application | Select-Object -First 1).Source
+# Beside the installed program, the drawer uses that program and needs nothing else. A checkout uses Node.
+$program = Join-Path (Split-Path -Parent $PSScriptRoot) 'Shellspace.exe'
+$packaged = Test-Path -LiteralPath $program -PathType Leaf
+$node = if ($packaged) { $program } else { (Get-Command node -CommandType Application | Select-Object -First 1).Source }
 $sideEditor = Join-Path $mods 'sheet-side-editor'
 $sideSource = if (Test-Path -LiteralPath $sideEditor -PathType Container) { $sideEditor } else { Join-Path $mods 'sheet-side' }
 $tabsEditor = Join-Path $mods 'sheet-tabs-editor'
@@ -59,8 +64,13 @@ function Invoke-CheckedMod([string]$directory) {
 }
 
 function Invoke-Patch([string]$kind, [string]$path) {
-  & $node (Join-Path $PSScriptRoot 'patch-herdr.mjs') $kind $path
-  if ($LASTEXITCODE -ne 0) { throw "Shellspace could not patch $kind." }
+  # With this variable, the packaged program runs a script the way Node does.
+  $previous = $env:BUN_BE_BUN
+  try {
+    if ($packaged) { $env:BUN_BE_BUN = '1' }
+    & $node (Join-Path $PSScriptRoot 'patch-herdr.mjs') $kind $path
+    if ($LASTEXITCODE -ne 0) { throw "Shellspace could not patch $kind." }
+  } finally { $env:BUN_BE_BUN = $previous }
 }
 
 if (!(Test-Path -LiteralPath $sideSource -PathType Container)) {
@@ -92,7 +102,10 @@ try {
   Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'mods\shellspace') -Destination $shellspace -Recurse
   Copy-Item -LiteralPath $sideSource -Destination $stagedSide -Recurse
   $binary = Join-Path (Split-Path -Parent $PSScriptRoot) 'dist\Shellspace.exe'
-  if (Test-Path -LiteralPath $binary -PathType Leaf) {
+  if ($packaged) {
+    $about = @{ exe = $program; version = [string](& $program --version) } | ConvertTo-Json -Compress
+    [IO.File]::WriteAllText((Join-Path $shellspace 'installed.js'), "export const installed = $about;`n")
+  } elseif (Test-Path -LiteralPath $binary -PathType Leaf) {
     Copy-Item -LiteralPath $binary -Destination $shellspace -Force
   }
   Invoke-Patch 'side' (Join-Path $stagedSide 'main.js')
@@ -110,6 +123,14 @@ try {
   Invoke-Patch 'layout' $stagedLayout
   foreach ($name in $names) {
     Invoke-CheckedMod (Join-Path $stage $name)
+  }
+  # What was there before the first install stays in this folder.
+  $keep = Join-Path $HerdrAppHome 'shellspace-backup'
+  if (!(Test-Path -LiteralPath $keep) -and !(Test-Path -LiteralPath (Join-Path $mods 'shellspace'))) {
+    New-Item -ItemType Directory -Path $keep | Out-Null
+    foreach ($path in @($layout, $sideEditor, $tabsEditor)) {
+      if (Test-Path -LiteralPath $path) { Copy-Item -LiteralPath $path -Destination $keep -Recurse }
+    }
   }
   foreach ($name in $names) {
     $target = Join-Path $mods $name
@@ -130,6 +151,8 @@ try {
     Invoke-CheckedMod (Join-Path $mods $name)
   }
   $committed = $true
+  # The program's updates and its uninstaller look here for the drawer.
+  if ($packaged) { [IO.File]::WriteAllText((Join-Path $PSScriptRoot 'installed.txt'), $HerdrAppHome) }
   Write-Output "Installed Shellspace and checked $($names.Count) Herdr mods (0 errors)."
 } finally {
   if (!$committed) {
@@ -157,4 +180,27 @@ try {
     Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue
     if (Test-Path -LiteralPath $stage) { Start-Sleep -Milliseconds 60 }
   }
+}
+
+if ($Show) {
+  $previousHome = $env:HERDR_APP_HOME
+  try {
+    $env:HERDR_APP_HOME = $HerdrAppHome
+    $ErrorActionPreference = 'Continue'
+    $window = $null
+    for ($attempt = 0; $attempt -lt 40 -and !$window; $attempt++) {
+      if ($attempt) { Start-Sleep -Milliseconds 500 }
+      # Windows PowerShell itself does not wait for a program with a window, such as herdr-app.
+      $answer = & cmd /c "`"$exe`" status 2>nul"
+      if ($LASTEXITCODE -eq 0) { $window = ($answer -join "`n") | ConvertFrom-Json }
+      elseif (!$attempt) { Start-Process $exe }
+    }
+    # Somebody who made or picked another layout keeps it.
+    if ($window.layout -eq 'main') {
+      & cmd /c "`"$exe`" do layout.switch --name main-editor >nul 2>&1"
+      if ($LASTEXITCODE -eq 0) { $window.layout = 'main-editor' }
+    }
+    if ($window.layout -eq 'main-editor') { Write-Output 'In Herdr, click the + beside Spaces to open Shellspace.' }
+    else { Write-Output 'In Herdr, open Settings > Look and choose main-editor. Then click the + beside Spaces.' }
+  } finally { $env:HERDR_APP_HOME = $previousHome }
 }

@@ -6,7 +6,8 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { createTestRenderer } from "@opentui/core/testing"
 import { mount } from "./main"
-import { clearOld, findRelease, install, newer, watchUpdates } from "./update"
+import { version } from "./package.json"
+import { clearOld, findRelease, install, newer, updateStep, watchUpdates } from "./update"
 
 const system = join(process.env.SystemRoot!, "System32")
 const page = "https://github.com/shelmecha/shellspace/releases/download/v9.0.0/"
@@ -23,6 +24,11 @@ beforeAll(() => {
   execFileSync(join(process.env.SystemRoot!, "Microsoft.NET", "Framework64", "v4.0.30319", "csc.exe"),
     ["/nologo", "/out:Shellspace.exe", "app.cs"], { cwd: files })
   for (const name of ["README.md", "CHANGELOG.md", "LICENSE.txt", "THIRD-PARTY-NOTICES.txt", "SHA256SUMS.txt"]) writeFileSync(join(files, name), "new")
+  mkdirSync(join(files, "herdr", "mods", "shellspace"), { recursive: true })
+  writeFileSync(join(files, "herdr", "mods", "shellspace", "main.js"), "new")
+  // Records what it was asked to do instead of touching Herdr.
+  writeFileSync(join(files, "herdr", "install.ps1"), "param([string]$HerdrAppHome, [switch]$Show)\n[IO.File]::WriteAllText((Join-Path $PSScriptRoot 'installed.txt'), $HerdrAppHome)\n[IO.File]::WriteAllText((Join-Path $HerdrAppHome 'drawer.txt'), \"9.0.0 $Show\")\nWrite-Output 'Click the + in Herdr.'\n")
+  writeFileSync(join(files, "herdr", "uninstall.ps1"), "param([string]$HerdrAppHome)\nRemove-Item (Join-Path $HerdrAppHome 'drawer.txt')\n")
   execFileSync(join(system, "tar.exe"), ["-a", "-cf", "../app.zip", ...readdirSync(files).filter(name => name !== "app.cs")], { cwd: files })
   zip = readFileSync(join(tmp, "app.zip"))
   digest = createHash("sha256").update(zip).digest("hex")
@@ -90,6 +96,16 @@ describe("putting it in place", () => {
     expect(existsSync(join(exe, "..", "LICENSE.txt"))).toBe(false)
   }, 30_000)
 
+  test("brings the drawer's files along and clears the earlier ones", async () => {
+    const exe = program("drawer"), herdr = join(exe, "..", "herdr")
+    mkdirSync(join(herdr, "mods", "shellspace"), { recursive: true })
+    writeFileSync(join(herdr, "mods", "shellspace", "gone.js"), "old")
+    writeFileSync(join(herdr, "installed.txt"), "C:\\Herdr")
+    await install(release(), exe, sends)
+    expect(readdirSync(join(herdr, "mods", "shellspace"))).toEqual(["main.js"])
+    expect(readFileSync(join(herdr, "installed.txt"), "utf8")).toBe("C:\\Herdr")
+  }, 30_000)
+
   test("keeps the old version after a damaged download, a wrong version or a lost connection", async () => {
     const exe = program("kept")
     const attempts = [
@@ -107,12 +123,16 @@ describe("putting it in place", () => {
 describe("installing with one line", () => {
   const shells = ["powershell.exe", ...(Bun.which("pwsh.exe") ? ["pwsh.exe"] : [])]
   // The real script, pointed at a stand-in for GitHub, a temporary folder and its own registry key.
-  for (const shell of shells) test(`installs, updates and removes in ${shell}`, async () => {
-    const home = join(tmp, "Home " + shell), menu = join(home, "Menu"), data = join(home, "Local", "Shellspace")
+  for (const shell of shells) for (const herdr of [false, true]) test(`installs, updates and removes in ${shell}${herdr ? " with the drawer" : ""}`, async () => {
+    const home = join(tmp, "Home " + shell + herdr), herdrHome = join(home, "Herdr"), menu = join(home, "Menu"), data = join(home, "Local", "Shellspace")
     mkdirSync(menu, { recursive: true })
+    // Never the Herdr of the person who runs the tests. The program only has to exist.
+    mkdirSync(join(herdrHome, "layouts"), { recursive: true })
+    if (herdr) writeFileSync(join(herdrHome, "layouts", "main.json"), "{}")
+    writeFileSync(join(home, "herdr-app.exe"), "")
     mkdirSync(data, { recursive: true })
     writeFileSync(join(data, "shellspace.sqlite3"), "notes")
-    const key = "HKCU\\Software\\ShellspaceTest-" + process.pid
+    const key = "HKCU\\Software\\ShellspaceTest-" + process.pid + herdr
     const reg = (...args: string[]) => execFileSync(join(system, "reg.exe"), args, { encoding: "utf8", stdio: "pipe" })
     const userPath = () => reg("query", key + "\\Environment", "/v", "Path").match(/REG_\w+ +.*/)![0]
     let damaged = false
@@ -132,7 +152,8 @@ describe("installing with one line", () => {
     const run = async (args: string[]) => {
       const child = Bun.spawn([shell, "-NoProfile", "-ExecutionPolicy", "Bypass", ...args], {
         cwd: home, stdin: "ignore", stdout: "pipe", stderr: "pipe", windowsHide: true,
-        env: { ...process.env, LOCALAPPDATA: join(home, "Local"), TEMP: home, TMP: home },
+        env: { ...Object.fromEntries(Object.entries(process.env).filter(([name]) => name.toUpperCase() !== "PATH")), LOCALAPPDATA: join(home, "Local"), TEMP: home, TMP: home,
+          HERDR_APP_HOME: herdrHome, SHELLSPACE_HERDR: "yes", PATH: home + ";" + process.env.PATH },
       })
       const text = await new Response(child.stdout).text() + await new Response(child.stderr).text()
       return { text, code: await child.exited }
@@ -150,6 +171,8 @@ describe("installing with one line", () => {
 
       const first = await get()
       expect(first.text).toContain("Shellspace 9.0.0 is installed")
+      if (herdr) expect(first.text).toContain("Click the + in Herdr.")
+      expect(existsSync(join(herdrHome, "drawer.txt"))).toBe(herdr)
       expect(execFileSync(exe, { encoding: "utf8" }).trim()).toBe("9.0.0")
       expect(existsSync(join(menu, "Shellspace.lnk"))).toBe(true)
       expect(userPath()).toBe("REG_EXPAND_SZ    %USERPROFILE%\\tools;C:\\Other;" + app)
@@ -166,6 +189,7 @@ describe("installing with one line", () => {
       writeFileSync(uninstall, "\ufeff" + readFileSync(uninstall, "utf8"))
       expect(await run(["-File", uninstall])).toEqual({ text: "", code: 0 })
       expect(existsSync(app)).toBe(false)
+      expect(existsSync(join(herdrHome, "drawer.txt"))).toBe(false)
       expect(existsSync(join(menu, "Shellspace.lnk"))).toBe(false)
       expect(userPath()).toBe("REG_EXPAND_SZ    %USERPROFILE%\\tools;C:\\Other")
       expect(() => reg("query", key + "\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Shellspace")).toThrow()
@@ -273,4 +297,52 @@ describe("asking", () => {
     const updates = watchUpdates({ offerUpdate: () => { throw new Error("asked") }, say: () => true }, tmp, undefined, () => { throw new Error("looked") })
     updates.tick()
   })
+})
+
+describe("the drawer's update", () => {
+  const profile = (name: string) => {
+    const root = join(tmp, name + " profile")
+    mkdirSync(join(root, "Shellspace"), { recursive: true })
+    return root
+  }
+
+  test("looks once a day, remembers what it found and stays quiet after Later", async () => {
+    const root = profile("step"), file = join(root, "Shellspace", "update.json")
+    let looked = 0
+    const get = async () => { looked++; return Response.json(answer()) }
+    const check = () => updateStep("check", root, "C:\\Shellspace.exe", get)
+    expect(await check()).toEqual({ current: version, version: "9.0.0" })
+    expect(await check()).toEqual({ current: version, version: "9.0.0" })
+    expect(looked).toBe(1)
+    writeFileSync(file, JSON.stringify({ checked: Date.now(), found: version }))
+    expect(await check()).toEqual({ current: version, version: null })
+    await updateStep("later", root)
+    expect(await check()).toEqual({ current: version, version: null })
+    expect(looked).toBe(1)
+    writeFileSync(file, JSON.stringify({ later: Date.now() - 25 * 60 * 60 * 1000 }))
+    expect(await check()).toEqual({ current: version, version: "9.0.0" })
+    expect(await updateStep("check", profile("checkout"), "", get)).toEqual({ current: version, version: null })
+  })
+
+  test("looks again within the day after no internet", async () => {
+    const root = profile("offline"), file = join(root, "Shellspace", "update.json")
+    expect(await updateStep("check", root, "C:\\Shellspace.exe", async () => { throw new Error("offline") })).toEqual({ current: version, version: null })
+    writeFileSync(file, JSON.stringify({ checked: Date.now() - 61 * 60 * 1000, found: null }))
+    expect(await updateStep("check", root, "C:\\Shellspace.exe", gets(answer()))).toEqual({ current: version, version: "9.0.0" })
+  })
+
+  test("installs the program first and the drawer when asked", async () => {
+    const root = profile("both"), exe = program("both"), herdr = join(exe, "..", "herdr"), home = join(tmp, "Herdr 雪 & home")
+    mkdirSync(herdr)
+    mkdirSync(home)
+    writeFileSync(join(herdr, "installed.txt"), home)
+    const get = async (url: string) => url.includes("api.github.com") ? Response.json(answer()) : new Response(new Uint8Array(zip))
+    expect(await updateStep("install", root, exe, get)).toEqual({ version: "9.0.0" })
+    expect(execFileSync(exe, { encoding: "utf8" }).trim()).toBe("9.0.0")
+    expect(existsSync(join(home, "drawer.txt"))).toBe(false)
+    expect(await updateStep("drawer", root, exe)).toEqual({})
+    expect(readFileSync(join(home, "drawer.txt"), "utf8")).toBe("9.0.0 False")
+    expect(await updateStep("install", root, exe, async () => { throw new Error("offline") }).catch(error => error.message)).toContain("No new version found")
+    expect(await updateStep("anything", root, exe).catch(error => error.message)).toContain("Invalid arguments")
+  }, 30_000)
 })

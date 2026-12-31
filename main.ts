@@ -8,7 +8,7 @@ import { request, browse, ConflictError, readBoard } from "./backend"
 import { boardAction, boardPayload, failure } from "./herdr/mods/shellspace/store.mjs"
 import { copyBoard } from "./recovery"
 import { version } from "./package.json"
-import { watchUpdates } from "./update"
+import { updateStep, watchUpdates } from "./update"
 import { realpathSync } from "node:fs"
 import { homedir } from "node:os"
 import { resolve } from "node:path"
@@ -505,7 +505,7 @@ async function run(args: string[]) {
   }
   const [command, file] = args
   if (["pin", "ls", "unpin"].includes(command)) return friendly(command, args.slice(1), root)
-  if (["--pins-list", "--pins-add", "--pins-remove", "--pins-rename", "--board", "--reveal", "--copy-path"].includes(command)) {
+  if (["--pins-list", "--pins-add", "--pins-remove", "--pins-rename", "--board", "--reveal", "--copy-path", "--update"].includes(command)) {
     try {
       let result: object
       const send = (action: object) => request(action, root)
@@ -520,6 +520,8 @@ async function run(args: string[]) {
         result = { pins: send({ op: "rename-pin", target: file, name: args[2] }).pins }
       } else if (command === "--board" && args.length <= 2) {
         result = boardPayload(send(boardAction(file, root) ?? { op: "load" }), root)
+      } else if (command === "--update" && args.length === 2) {
+        result = await updateStep(file, root)
       } else if ((command === "--reveal" || command === "--copy-path") && args.length === 2 && file) {
         send({ op: command === "--reveal" ? "reveal-file" : "copy-path", path: file })
         result = {}

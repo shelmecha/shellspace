@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process"
 import { createHash } from "node:crypto"
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs"
+import { copyFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs"
 import { join, resolve } from "node:path"
 import pkg from "../package.json" with { type: "json" }
 import lock from "../package-lock.json" with { type: "json" }
@@ -48,6 +48,9 @@ try {
   copyFileSync("CHANGELOG.md", join(stage,"CHANGELOG.md"))
   mkdirSync(join(stage, "docs"))
   copyFileSync("docs/board.png", join(stage,"docs","board.png"))
+  // The optional drawer for Herdr. Its installer finds Shellspace.exe one folder up.
+  for (const file of ["install.ps1", "uninstall.ps1", "patch-herdr.mjs"]) cpSync(join("herdr", file), join(stage, "herdr", file))
+  cpSync("herdr/mods", join(stage, "herdr", "mods"), {recursive:true, filter:file => !/(\.d\.ts|jsconfig\.json|\.exe)$/.test(file)})
   writeFileSync(join(stage,"THIRD-PARTY-NOTICES.txt"), notices())
   writeFileSync(join(stage,"SHA256SUMS.txt"), hash(exe) + "  Shellspace.exe\n")
   execFileSync(tar, ["-a", "-cf", "../" + name, ...readdirSync(stage).sort()], {cwd:stage})

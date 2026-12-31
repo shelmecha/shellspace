@@ -39,18 +39,23 @@ The Windows app and the Herdr drawer share the same notes. The browser demo keep
 
 ## Quick start
 
-1. Open **Terminal** or **PowerShell** from Start, paste this line and press <kbd>Enter</kbd>:
+1. Press the <kbd>Windows</kbd> key, type **powershell** and press <kbd>Enter</kbd>. A window opens.
+2. Copy this line, paste it there with <kbd>Ctrl</kbd> + <kbd>V</kbd> and press <kbd>Enter</kbd>:
 
    ```powershell
    irm https://github.com/shelmecha/shellspace/releases/latest/download/get.ps1 | iex
    ```
 
-2. Shellspace opens by itself. Next time, open it from the Start menu or type `shellspace` in a terminal.
-3. Press <kbd>F</kbd> to add a folder, <kbd>N</kbd> to write a note and <kbd>O</kbd> to open PowerShell there.
+3. Shellspace opens by itself. Next time, open it from the Start menu.
+4. Press <kbd>F</kbd> to add a folder, <kbd>N</kbd> to write a note and <kbd>O</kbd> to open PowerShell there.
 
-![Paste one line in PowerShell and Shellspace installs and opens. When a new version comes out, it asks. Press Download, reopen it, and your notes are still there.](docs/install.gif)
+![Press the Windows key, type powershell and press Enter. Paste one line and Shellspace installs and opens. When a new version comes out, it asks. Press Download, reopen it, and your notes are still there.](docs/install.gif)
 
-The line downloads the newest version, checks it and installs it for your account only. When there is a new version, Shellspace asks if you want it. To remove it, open **Settings → Apps**. Your notes stay.
+- **You need the line only once.** When there is a new version, Shellspace asks. Press **Download**.
+- **Using Herdr Desktop?** The installer asks if you want Shellspace there too. Type **1**.
+- **To remove it,** open **Settings → Apps**. Your notes stay.
+
+The line downloads the newest version, checks it and installs it for your account only.
 
 > [!WARNING]
 > **Coming from 0.2.0-beta.1?** [Back up your notes](docs/guide.md#upgrade-or-remove-shellspace) with beta.1 first. It cannot open them after a newer version has used them.
@@ -142,28 +147,14 @@ Shellspace opens from the **+** beside **Spaces**.
 
 ![Click the plus beside Spaces to open the Shellspace drawer, open the Garden note, add a line, then click away to save and close.](docs/herdr.gif)
 
-You need Windows, [Herdr Desktop](https://herdr.dev), Git and Node.js 22.5 or newer.
+1. Install [Herdr Desktop](https://herdr.dev) and open it once.
+2. Paste the [install line](#quick-start) and type **1** when it asks. Already have Shellspace? Paste the line again.
+3. In Herdr, click the **+** beside **Spaces**. Click outside the drawer to close it.
 
-> [!IMPORTANT]
-> The installer changes your Herdr layout and mods. Do step 1 first.
+When there is a new version, the drawer asks too. One press updates the app and the drawer.
 
-1. **Back up Herdr.**
-
-   ```powershell
-   New-Item -ItemType Directory "$HOME\herdr-backup"
-   Copy-Item "$HOME\.config\herdr-app\layouts", "$HOME\.config\herdr-app\mods" "$HOME\herdr-backup" -Recurse
-   ```
-
-2. **Install the drawer.**
-
-   ```powershell
-   git clone https://github.com/shelmecha/shellspace.git
-   cd shellspace
-   powershell -ExecutionPolicy Bypass -File .\herdr\install.ps1
-   ```
-
-3. **Switch the layout.** In Herdr, open **Settings → Look** and choose **main-editor**.
-4. **Click the +** beside **Spaces**. Click outside the drawer to close it.
+> [!NOTE]
+> Made your own Herdr layout? The installer leaves it on. To see the **+**, open **Settings → Look** and choose **main-editor**.
 
 <details>
 <summary><strong>Pin folders and files</strong></summary>
@@ -200,9 +191,10 @@ If the same note changed in the Windows app, the card offers **Save as a copy** 
 <details>
 <summary><strong>What the installer changes, and how to undo it</strong></summary>
 
-- It changes `layouts/main-editor.json`, `mods/shellspace` and `mods/sheet-side-editor`. It may also clean up an older version in `mods/sheet-tabs-editor`.
-- If you set `HERDR_APP_HOME` or `XDG_CONFIG_HOME`, back up that folder instead.
-- **To undo it:** switch back to your earlier layout and restore the backup from step 1.
+- It changes `layouts/main-editor.json`, `mods/shellspace` and `mods/sheet-side-editor` in Herdr's folder. It may also clean up an older version in `mods/sheet-tabs-editor`.
+- It switches Herdr from its own layout to **main-editor**, a copy with the **+** button.
+- The first install keeps your earlier files in `shellspace-backup` in the same folder.
+- **To undo it:** remove Shellspace in **Settings → Apps**. That takes the **+** and the drawer out of Herdr. You can switch back to your earlier layout in **Settings → Look**.
 
 </details>
 
@@ -214,11 +206,11 @@ Paste a prompt into Claude Code, Codex or another agent that can run commands on
 <summary><strong>Prompt for the Herdr drawer</strong></summary>
 
 ```text
-Install the Shellspace drawer in my Herdr Desktop from https://github.com/shelmecha/shellspace.
-Read "Herdr Desktop" in its README first and check the requirements.
-Back up my Herdr layouts and mods, and my Shellspace board if I have one.
-Run herdr/install.ps1 and switch Herdr to the main-editor layout.
-Check that the + beside Spaces opens Shellspace, then tell me where the backup is.
+Install Shellspace and its drawer in my Herdr Desktop from https://github.com/shelmecha/shellspace.
+Read "Quick start" and "Herdr Desktop" in its README first.
+Read get.ps1 from the newest release and tell me what it does.
+Set $env:SHELLSPACE_HERDR = 'yes' in the same PowerShell session, then run it.
+Check that the + beside Spaces opens Shellspace.
 Do not change anything else.
 ```
 
@@ -283,6 +275,8 @@ cd shellspace
 npm ci
 npm start
 ```
+
+To use the drawer from this folder, run `powershell -ExecutionPolicy Bypass -File .\herdr\install.ps1`. It updates with Git and does not ask about new versions.
 
 | Command | Result |
 | --- | --- |

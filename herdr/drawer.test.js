@@ -64,6 +64,94 @@ mock.module("herdr", () => ({
   watchFolder: () => { throw new Error("Not watched here") }, window: () => null, writeTextFile,
 }))
 const { default: Shellspace } = await import("./mods/shellspace/main.js")
+const { installed } = await import("./mods/shellspace/installed.js")
+
+describe("a new version", () => {
+  const program = "C:\\Apps\\Shellspace.exe"
+  let view, jobs, cx, sent, answers
+  const settle = async () => { while (jobs.length) await jobs.shift() }
+  const draw = () => { clicks.clear(); return Boolean(view.updateCard({})) }
+  const open = async () => {
+    view = new Shellspace()
+    view.checkUpdate(cx)
+    await settle()
+  }
+
+  beforeEach(() => {
+    live = true
+    saved = {}
+    jobs = []
+    sent = []
+    answers = { check: { current: "1.0.0", version: "1.1.0" }, later: {}, install: { version: "1.1.0" }, drawer: {} }
+    Object.assign(installed, { exe: program, version: "1.0.0" })
+    cx = { notify() {}, stop_propagation() {}, spawn: (job) => { jobs.push(job(cx)) } }
+    exec = async (file, [flag, step], options) => {
+      expect([file, flag]).toEqual([program, "--update"])
+      sent.push(step)
+      if (step === "install") expect(options.timeout).toBe(600000)
+      const reply = answers[step]
+      return reply ? { code: 0, stdout: JSON.stringify({ ok: true, ...reply }) } : { code: 1, stdout: JSON.stringify({ ok: false, error: "No" }) }
+    }
+  })
+  afterEach(() => { live = false; saved = {}; exec = null; Object.assign(installed, { exe: "", version: "" }) })
+
+  test("a checkout never asks", async () => {
+    installed.exe = ""
+    await open()
+    expect(sent).toEqual([])
+    expect(draw()).toBe(false)
+  })
+
+  test("one press downloads it, and the drawer's own files wait until it closes", async () => {
+    await open()
+    expect(draw()).toBe(true)
+    clicks.get("shellspace-update-now")(null, cx)
+    expect(view.updateState()).toBe("Downloading version 1.1.0. You can keep working.")
+    draw()
+    expect(clicks.has("shellspace-update-now")).toBe(false)
+    await settle()
+    expect(view.updateState()).toBe("Version 1.1.0 is ready. Reopen Shellspace to use it.")
+    expect(sent).toEqual(["check", "install"])
+    await view.close()
+    expect(sent).toEqual(["check", "install", "drawer"])
+    installed.version = "1.1.0"
+    answers.check = { current: "1.1.0", version: null }
+    await open()
+    expect(draw()).toBe(false)
+    await view.close()
+    expect(sent.filter(step => step === "drawer")).toHaveLength(1)
+  })
+
+  test("Later puts the question away", async () => {
+    await open()
+    draw()
+    clicks.get("shellspace-update-later")(null, cx)
+    await settle()
+    expect(sent).toEqual(["check", "later"])
+    expect(draw()).toBe(false)
+    await view.close()
+    expect(sent).toEqual(["check", "later"])
+  })
+
+  test("a failed update says so and changes nothing", async () => {
+    answers.install = null
+    await open()
+    draw()
+    clicks.get("shellspace-update-now")(null, cx)
+    await settle()
+    expect(view.updateState()).toContain("Update failed")
+    await view.close()
+    expect(sent).toEqual(["check", "install"])
+  })
+
+  test("an update from the Windows app reaches the drawer when it closes", async () => {
+    answers.check = { current: "1.1.0", version: null }
+    await open()
+    expect(draw()).toBe(false)
+    await view.close()
+    expect(sent).toEqual(["check", "drawer"])
+  })
+})
 
 describe("starting a space in a folder", () => {
   const pin = { id: 1, kind: "folder", name: "Design", path: "D:\\Studio & Design", exists: true }

@@ -119,6 +119,12 @@ export function patchSheetSideSource(source) {
   );
 }
 
+/** Gives the + beside Spaces back its own job: a new space. */
+export function unpatchSheetSideSource(source) {
+  return source.replace(/\.child\(this\.button\(t, "sheet-spaces-shellspace"[^\n]*\n[^\n]*openOverlay\(\{ mod: "shellspace"[^\n]*\n[ \t]*\}\)\)/m,
+    '.child(this.button(t, "sheet-new-space", "plus", "New space", () => run("space.new")))');
+}
+
 export function unpatchSheetTabsSource(source) {
   if (!source.includes('id("panel-shellspace")') && !source.includes("shellspaceWidth")) return source;
   let out = source;
@@ -136,12 +142,14 @@ export function unpatchSheetTabsSource(source) {
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const [kind, file] = process.argv.slice(2);
-  if (!file || !["side", "unpatch-tabs", "layout"].includes(kind)) {
-    throw new Error("Usage: node patch-herdr.mjs <side|unpatch-tabs|layout> <file>");
+  if (!file || !["side", "unpatch-side", "unpatch-tabs", "layout"].includes(kind)) {
+    throw new Error("Usage: node patch-herdr.mjs <side|unpatch-side|unpatch-tabs|layout> <file>");
   }
   const source = readFileSync(file, "utf8").replace(/^\uFEFF/, "");
   const patched = kind === "side"
     ? patchSheetSideSource(source)
+    : kind === "unpatch-side"
+      ? unpatchSheetSideSource(source)
     : kind === "unpatch-tabs"
       ? unpatchSheetTabsSource(source)
       : JSON.stringify(patchLayoutObject(JSON.parse(source)), null, 2) + "\n";

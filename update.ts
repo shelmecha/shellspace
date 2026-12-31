@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto"
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs"
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs"
 import { basename, dirname, join } from "node:path"
 import { databasePath } from "./backend"
 import { version } from "./package.json"
@@ -7,7 +7,8 @@ import { version } from "./package.json"
 // GitHub leaves pre-releases out of "latest".
 const latest = "https://api.github.com/repos/shelmecha/shellspace/releases/latest"
 const downloadPage = "github.com/shelmecha/shellspace/releases"
-const day = 24 * 60 * 60 * 1000
+const hour = 60 * 60 * 1000
+const day = 24 * hour
 const workPrefix = ".shellspace-update-"
 
 export type Release = { version: string, url: string, sha256: string }
@@ -77,6 +78,12 @@ export async function install(release: Release, exe: string, get: Get = fetch) {
         try { copyFileSync(join(files, file), join(dir, file)) } catch { /* The program itself is already new. */ }
       }
     }
+    // The drawer in Herdr comes from the same ZIP. It takes these files in when it closes.
+    const drawer = join(dir, "herdr")
+    if (existsSync(drawer)) try {
+      rmSync(join(drawer, "mods"), { recursive: true, force: true })
+      cpSync(join(files, "herdr"), drawer, { recursive: true })
+    } catch { /* The earlier drawer works with the new program. */ }
   } finally {
     try { rmSync(work, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }) } catch { /* The next start clears it. */ }
   }
@@ -105,23 +112,65 @@ type Screen = {
   say(message: string): boolean
 }
 
+/** The packaged program's own path. A checkout updates with Git, so it has none. */
+const packaged = import.meta.dir.includes("~BUN") ? process.execPath : ""
+type Memory = { later?: number, checked?: number, found?: string | null }
+const memoryFile = (root?: string) => join(dirname(databasePath(root)), "update.json")
+function remembered(file: string): Memory {
+  try { return JSON.parse(readFileSync(file, "utf8")) ?? {} } catch { return {} }
+}
+function remember(file: string, memory: Memory) {
+  try { writeFileSync(file, JSON.stringify(memory) + "\n") } catch { /* It asks again at the next start. */ }
+}
+const quiet = (file: string) => Date.now() - Number(remembered(file).later) < day
+
+/** For the drawer in Herdr, which asks the same question: `check`, `later`, `install` or `drawer`. */
+export async function updateStep(step: string, root?: string, exe = packaged, get: Get = fetch) {
+  const file = memoryFile(root)
+  if (step === "later") {
+    remember(file, { later: Date.now() })
+    return {}
+  }
+  if (step === "check") {
+    const answer = (found: string | null) => ({ current: version, version: found })
+    if (!exe || quiet(file)) return answer(null)
+    const { checked, found = null } = remembered(file)
+    // The drawer opens many times a day. A failed look is repeated sooner.
+    if (Date.now() - Number(checked) < (found ? day : hour)) return answer(found && newer(found, version) ? found : null)
+    const next = (await findRelease(version, get))?.version ?? null
+    remember(file, { checked: Date.now(), found: next })
+    return answer(next)
+  }
+  if (step === "drawer" && exe) {
+    const files = join(dirname(exe), "herdr")
+    const child = Bun.spawn([join(process.env.SystemRoot ?? "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe"), "-NoProfile", "-NonInteractive",
+      "-ExecutionPolicy", "Bypass", "-File", join(files, "install.ps1"), "-HerdrAppHome", readFileSync(join(files, "installed.txt"), "utf8")],
+    { stdin: "ignore", stdout: "ignore", stderr: "ignore", windowsHide: true, timeout: 120_000 })
+    if (await child.exited !== 0) throw new Error("The drawer kept its earlier version.")
+    return {}
+  }
+  if (step !== "install" || !exe) throw new Error("Invalid arguments. Run Shellspace --help.")
+  clearOld(exe)
+  const release = await findRelease(version, get)
+  if (!release) throw new Error("No new version found. Check your internet connection.")
+  await install(release, exe, get)
+  return { version: release.version }
+}
+
 /** Asks once a day at most, and only a downloaded Shellspace.exe asks: a checkout updates with Git. */
-export function watchUpdates(app: Screen, root?: string, exe = import.meta.dir.includes("~BUN") ? process.execPath : "", get: Get = fetch) {
+export function watchUpdates(app: Screen, root?: string, exe = packaged, get: Get = fetch) {
   if (!exe) return { tick() {}, stop() {} }
   const closing = new AbortController()
   const fetchUntilClosed: Get = (url, options) => get(url, { ...options, signal: AbortSignal.any([closing.signal, options.signal!]) })
-  const file = join(dirname(databasePath(root)), "update.json")
+  const file = memoryFile(root)
   let release: Release | null = null
   let message = ""
   let working = false
   let checked = 0
-  function quiet() {
-    try { return Date.now() - Number(JSON.parse(readFileSync(file, "utf8")).later) < day } catch { return false }
-  }
   function later() {
     release = null
     checked = Date.now()
-    try { writeFileSync(file, JSON.stringify({ later: Date.now() }) + "\n") } catch { /* It asks again at the next start. */ }
+    remember(file, { later: checked })
   }
   async function download(next: Release) {
     release = null
@@ -151,7 +200,7 @@ export function watchUpdates(app: Screen, root?: string, exe = import.meta.dir.i
       }
       if (Date.now() - checked < day) return
       checked = Date.now()
-      if (!quiet()) void findRelease(version, fetchUntilClosed).then(found => { release = found })
+      if (!quiet(file)) void findRelease(version, fetchUntilClosed).then(found => { release = found })
     },
   }
 }

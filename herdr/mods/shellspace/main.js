@@ -5,6 +5,7 @@ import {
   pickFiles, pickFolder, props, run, setShared, settings, shared, spaces, theme, watchFolder, window, writeTextFile,
 } from "herdr";
 import { herdrRadius } from "./corners.js";
+import { installed } from "./installed.js";
 import { linksToFold, noteLinks, shortNote } from "./links.js";
 import {
   computePinRows, defaultStarters, fullPath, importLook, looseFolder, isFolderPinned, noteFirstLine, parsePinsCache, pinColors, pinKey,
@@ -19,6 +20,9 @@ const lookStoreKey = "shellspace.look";
 // The AI apps shown beside Terminal, and the last list Herdr gave, so their icons are there at once.
 const startersKey = "shellspace.starters";
 const agentsKey = "shellspace.agents";
+// The update that is running or just finished. Shared, because the drawer can close and open meanwhile.
+const updateKey = "shellspace.update";
+const updateTime = 10 * 60 * 1000;
 // The one folder that is open for a new space without a pin.
 const looseKey = "loose";
 const pathHelp = "Type the full path, such as C:\\folder or ~\\Documents.";
@@ -34,6 +38,7 @@ const actionFlags = {
   remove: "--pins-remove",
   rename: "--pins-rename",
   reveal: "--reveal",
+  update: "--update",
 };
 
 // Inline tokens draw a link as its name; the note text keeps the full address.
@@ -169,6 +174,8 @@ export default class Shellspace extends View {
   loose = null;
   agents = null;
   agentsFailed = false;
+  newVersion = null;
+  current = installed.version;
 
   init(_props, cx) {
     if (props()?.part === "top") return;
@@ -196,10 +203,69 @@ export default class Shellspace extends View {
     this.pathInput = InputState.new({ placeholder: "C:\\folder" });
     this.pathInput.on("submit", (_event, cx) => this.submitPath(cx));
     if (checking()) return;
+    this.checkUpdate(cx);
     try { this.pins = parsePinsCache(localStorage.getItem(cacheKey)); } catch { /* Storage is optional. */ }
     this.poll = cx.timer.every(4000, (cx) => {
       if (this.wasShown && !this.mutating && window()?.visible !== false && Date.now() - (this.lastRefresh ?? 0) >= 3900) this.refresh(cx);
     });
+  }
+
+  /** The program answers from memory most times: it looks for a new version once a day. */
+  checkUpdate(cx) {
+    if (!installed.exe) return;
+    cx.spawn(async (cx) => {
+      try {
+        const { current, version } = await this.command("update", ["check"]);
+        this.current = current;
+        this.newVersion = version;
+      } catch { /* It asks another time. */ }
+      cx.notify();
+    });
+  }
+
+  updateState() {
+    const update = shared(updateKey);
+    if (!update || update.version === installed.version || Date.now() - update.at > updateTime) return null;
+    if (update.version === this.current) return `Version ${update.version} is ready. Reopen Shellspace to use it.`;
+    return update.error ?? `Downloading version ${update.version}. You can keep working.`;
+  }
+
+  updateLater(cx) {
+    this.newVersion = null;
+    cx.notify();
+    cx.spawn(async () => { try { await this.command("update", ["later"]); } catch { /* It asks again at the next opening. */ } });
+  }
+
+  updateNow(cx) {
+    const version = this.newVersion;
+    if (!version || this.updateState()) return;
+    this.newVersion = null;
+    setShared(updateKey, { version, at: Date.now() });
+    cx.notify();
+    cx.spawn(async (cx) => {
+      try {
+        this.current = (await this.command("update", ["install"])).version;
+        setShared(updateKey, { version: this.current, at: Date.now() });
+      }
+      catch { setShared(updateKey, { version, at: Date.now(), error: "Update failed. Shellspace asks again later." }); }
+      cx.notify();
+    });
+  }
+
+  updateCard(t) {
+    const state = this.updateState();
+    if (!state && !this.newVersion) return null;
+    const action = (id, label, primary, click) => h_flex().id(id).h(24).px(9).items_center().justify_center().rounded(5)
+      .cursor_pointer().text_size(11.5).font_medium()
+      .when(primary, (el) => el.bg(t.solid ?? t.accent).text_color(t.solid_foreground ?? t.accent_foreground ?? t.background).hover((s) => s.opacity(0.9)))
+      .when(!primary, (el) => el.text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground)))
+      .on_mouse_down("left", stop).on_click(click).child(label);
+    return v_flex().id("shellspace-update").mx(6).mt(10).px(8).py(8).gap(8).rounded(6).flex_none()
+      .bg(t.raised).border_1().border_color(t.border).on_mouse_down("left", stop)
+      .child(div().w_full().text_size(11.5).text_color(t.foreground).child(state ?? "There's a new version. Download it?"))
+      .when(!state, (el) => el.child(h_flex().w_full().justify_end().items_center().gap(6)
+        .child(action("shellspace-update-later", "Later", false, (_e, cx) => this.updateLater(cx)))
+        .child(action("shellspace-update-now", "Download", true, (_e, cx) => this.updateNow(cx)))));
   }
 
   // The row follows the pointer, so letting go of a drag also lands as a click on it.
@@ -390,6 +456,8 @@ export default class Shellspace extends View {
     this.closed = true;
     this.releaseNote();
     this.drawerFocus?.release();
+    // Its own files change only now, because that reloads an open drawer and the note in it.
+    if (!checking() && this.current !== installed.version) this.command("update", ["drawer"]).catch(() => {});
     if (checking() || !left.length) return;
     // Herdr stops everything here after 250 ms, but a command that has started keeps running. One command takes it all,
     // and the store keeps it in a file while the board is busy. A command line holds 32,767 characters.
@@ -472,6 +540,12 @@ export default class Shellspace extends View {
     const root = this.dataRoot();
     const prefix = root ? ["--data-root", root] : [];
     let result, payload;
+    // The drawer and its program come from the same download, so nothing has to stand in for it.
+    if (installed.exe) {
+      result = await exec(installed.exe, [...prefix, actionFlags[action], ...args], action === "update" ? { timeout: updateTime } : undefined);
+      try { payload = JSON.parse(result.stdout); } catch { /* Reported below. */ }
+      return this.answer(result, payload);
+    }
     // A binary left in dist by an earlier build may not understand draft revisions.
     // A plain board read can detect its capabilities before sending it a mutation.
     if (action === "board" && args.length && !this.drawerSaveVersion) this.useBridge = true;
@@ -494,6 +568,10 @@ export default class Shellspace extends View {
       result = await exec("node", ["--experimental-sqlite", dir + "bridge.mjs", ...prefix, action, ...args]);
       try { payload = JSON.parse(result.stdout); } catch {}
     }
+    return this.answer(result, payload);
+  }
+
+  answer(result, payload) {
     if (result?.code !== 0 || payload?.ok !== true) {
       throw Object.assign(new Error(payload?.error || result?.stderr?.trim() || "Shellspace command failed."), { conflict: payload?.conflict === true });
     }
@@ -1799,6 +1877,7 @@ export default class Shellspace extends View {
     const closeAction = dockId || (!bare && overlay) ? (_e, cx) => this.closeDrawer(cx) : null;
     const compactHeader = this.width < 245;
     const error = this.actionError || this.listError;
+    const update = checking() ? null : this.updateCard(t);
     const radius = drawer ? herdrRadius(checking() ? null : layout(), checking() ? {} : layoutOptions()) : 0;
     const content = v_flex().id("shellspace").size_full().min_h(0).overflow_hidden().bg(drawer ? /** @type {`#${string}`} */ (t.background.slice(0, 7) + "e6") : t.background).text_color(t.foreground).text_size(13)
       .on_size_change(({ width }, cx) => {
@@ -1831,6 +1910,7 @@ export default class Shellspace extends View {
       .child(div().h(1).w_full().flex_none().bg(t.border))
       .when(Boolean(error), (el) => el.child(div().px(14).pt(10).pb(2).text_size(11.5)
         .text_color(t.blocked ?? t.dim).child(error)))
+      .when(Boolean(update), (el) => el.child(update))
       .child(div().flex_none().px(6).pt(12).child(this.newSpaceRow(t, bare || dockId ? null : overlay))
         .when(this.pathOpen && Boolean(this.pathInput), (el) => el.child(this.pathRow(t)))
         .when(Boolean(this.loose), (el) => el.child(this.looseRow(this.loose, t))))

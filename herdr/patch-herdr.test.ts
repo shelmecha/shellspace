@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { patchLayoutObject, patchSheetSideSource, unpatchSheetTabsSource } from "./patch-herdr.mjs"
+import { patchLayoutObject, patchSheetSideSource, unpatchSheetSideSource, unpatchSheetTabsSource } from "./patch-herdr.mjs"
 
 test("removes the old dock, promotes sheet-side, and migrates legacy #panel-body entries", () => {
   const sidebar = {
@@ -181,4 +181,17 @@ test("preserves the extra Flag turn shortcut when migrating a legacy top-bar ins
 
 test("fails closed on unknown sheet-side source", () => {
   expect(() => patchSheetSideSource("export default class SheetSide {}")).toThrow("Unsupported sheet-side")
+})
+
+test("removing Shellspace gives the plus its own job back", () => {
+  for (const source of [freshSide, editorSide]) {
+    const patched = patchSheetSideSource(source)
+    const removed = unpatchSheetSideSource(patched)
+    expect(patched).toContain("sheet-spaces-shellspace")
+    expect(removed).not.toContain("shellspace")
+    expect(removed).toContain('.child(this.button(t, "sheet-new-space", "plus", "New space", () => run("space.new")))')
+    expect(removed.split("\n")).toHaveLength(patched.split("\n").length - 2)
+    expect(patchSheetSideSource(removed)).toBe(patched)
+    expect(unpatchSheetSideSource(removed)).toBe(removed)
+  }
 })

@@ -33,9 +33,12 @@ try {
   execFileSync(join(system,"tar.exe"), ["-xf",name], {cwd:tmp})
   unlinkSync(join(tmp,name))
   assert.deepEqual(readdirSync(tmp).sort(), [
-    "CHANGELOG.md","LICENSE.txt","README.md","SHA256SUMS.txt","Shellspace.exe","THIRD-PARTY-NOTICES.txt","docs",
+    "CHANGELOG.md","LICENSE.txt","README.md","SHA256SUMS.txt","Shellspace.exe","THIRD-PARTY-NOTICES.txt","docs","herdr",
   ])
   assert.deepEqual(readdirSync(join(tmp,"docs")), ["board.png"])
+  assert.deepEqual(readdirSync(join(tmp,"herdr")).sort(), ["install.ps1","mods","patch-herdr.mjs","uninstall.ps1"])
+  assert.equal(hash(join(tmp,"herdr","mods","shellspace","main.js")),hash(resolve("herdr","mods","shellspace","main.js")))
+  assert.equal(readdirSync(join(tmp,"herdr","mods","shellspace")).some(file => /\.exe$|\.d\.ts$/.test(file)), false)
   assert.equal(hash(join(tmp,"README.md")),hash(resolve("docs","guide.md")))
   assert.equal(hash(join(tmp,"LICENSE.txt")),hash(resolve("LICENSE")))
   assert.equal(hash(join(tmp,"CHANGELOG.md")),hash(resolve("CHANGELOG.md")))
